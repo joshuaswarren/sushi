@@ -55,6 +55,14 @@ pub const FdStat = struct {
     uid: u32,
     nlink: u64,
     blocks: u64,
+    ino: u64,
+    mtime_sec: i64,
+    mtime_nsec: u32,
+
+    /// The modification time, in the `sec`/`nsec` shape the stampers format.
+    pub fn mtime(self: FdStat) struct { sec: i64, nsec: u32 } {
+        return .{ .sec = self.mtime_sec, .nsec = self.mtime_nsec };
+    }
 };
 
 fn fromDarwin(st: std.c.Stat) FdStat {
@@ -64,6 +72,9 @@ fn fromDarwin(st: std.c.Stat) FdStat {
         .uid = @intCast(st.uid),
         .nlink = @intCast(st.nlink),
         .blocks = @intCast(st.blocks),
+        .ino = @intCast(st.ino),
+        .mtime_sec = st.mtimespec.sec,
+        .mtime_nsec = @intCast(st.mtimespec.nsec),
     };
 }
 
@@ -74,6 +85,9 @@ fn fromStatx(st: std.os.linux.Statx) FdStat {
         .uid = st.uid,
         .nlink = st.nlink,
         .blocks = st.blocks,
+        .ino = st.ino,
+        .mtime_sec = st.mtime.sec,
+        .mtime_nsec = @intCast(st.mtime.nsec),
     };
 }
 
@@ -98,6 +112,19 @@ pub fn lstatAt(dirfd: std.c.fd_t, path: [*:0]const u8) ?FdStat {
     } else {
         var st: std.os.linux.Statx = undefined;
         if (std.c.statx(dirfd, path, std.os.linux.AT.SYMLINK_NOFOLLOW, std.os.linux.STATX.BASIC_STATS, &st) != 0) return null;
+        return fromStatx(st);
+    }
+}
+
+/// `lstat` by path: like `statPath`, but a symlink names itself.
+pub fn lstatPath(path: [*:0]const u8) ?FdStat {
+    if (comptime builtin.os.tag == .macos) {
+        var st: std.c.Stat = undefined;
+        if (std.c.lstat(path, &st) != 0) return null;
+        return fromDarwin(st);
+    } else {
+        var st: std.os.linux.Statx = undefined;
+        if (std.c.statx(std.os.linux.AT.FDCWD, path, std.os.linux.AT.SYMLINK_NOFOLLOW, std.os.linux.STATX.BASIC_STATS, &st) != 0) return null;
         return fromStatx(st);
     }
 }

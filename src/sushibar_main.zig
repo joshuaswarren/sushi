@@ -1421,6 +1421,12 @@ fn runMenuBar() noreturn {
 
 /// The path sushibar was started by, made absolute but not resolved: its symlinks are followed at each use.
 fn selfPath(buf: []u8) ?[:0]const u8 {
+    if (comptime @import("builtin").os.tag != .macos) {
+        const n = std.c.readlink("/proc/self/exe", buf, buf.len - 1);
+        if (n <= 0 or n >= buf.len) return null;
+        buf[@intCast(n)] = 0;
+        return buf[0..@intCast(n) :0];
+    }
     var tmp: [std.fs.max_path_bytes]u8 = undefined;
     var n: u32 = tmp.len;
     if (std.c._NSGetExecutablePath(&tmp, &n) != 0) return null;

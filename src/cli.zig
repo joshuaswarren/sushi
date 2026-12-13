@@ -375,6 +375,15 @@ pub const PullEvent = hf_pull.PullEvent;
 
 extern "c" fn waitid(idtype: c_int, id: c_uint, info: *anyopaque, options: c_int) c_int;
 
+/// The exited child's pid out of `waitid`'s siginfo: macOS puts it at the top level,
+/// Linux nests it in the kill-fields union.
+pub fn siginfoPid(info: std.c.siginfo_t) i32 {
+    return if (comptime @hasField(std.c.siginfo_t, "pid"))
+        info.pid
+    else
+        info.fields.common.first.piduid.pid;
+}
+
 /// Waits until `pid` exits without reaping it, so the pid a caller holds cannot be reused until `wait` reaps it.
 /// A stop SIGTERMs the child while this waits: a pull ends on the stop in every phase, not only during a file
 /// download, even when the peer accepted the request and never answers.
@@ -391,7 +400,7 @@ fn waitExitedUnreaped(pid: std.posix.pid_t, stop: ?*const std.atomic.Value(bool)
         info = std.mem.zeroes(std.c.siginfo_t);
         if (waitid(P_PID, @intCast(pid), &info, WEXITED | WNOWAIT | WNOHANG) != 0) {
             if (std.c._errno().* != @backingInt(std.c.E.INTR)) return;
-        } else if (info.pid == pid) return;
+        } else if (siginfoPid(info) == pid) return;
         var ts = std.c.timespec{ .sec = 0, .nsec = 50_000_000 };
         _ = std.c.nanosleep(&ts, null);
     }

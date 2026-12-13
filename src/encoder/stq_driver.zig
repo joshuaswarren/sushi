@@ -8,7 +8,22 @@
 //! - `StqWriter(ArchSpec)`: unified checkpoint-to-STQ writer for architectures with per-layer expert + trunk
 //!   shards, synthetic / identity-Hessian / capture modes, batched trunk LDLQ rounding, and atomic synced publish.
 const std = @import("std");
-const io_util = @import("../io_util.zig");
+// Local fd-stat helper: the encoder is its own Zig module, so it cannot import
+// src/io_util.zig alongside the root module in one compilation.
+const io_util = struct {
+    const FdStat = struct { size: i64 };
+    fn fstatFd(fd: std.c.fd_t) ?FdStat {
+        if (comptime @import("builtin").os.tag == .macos) {
+            var sd: std.c.Stat = undefined;
+            if (std.c.fstat(fd, &sd) != 0) return null;
+            return .{ .size = sd.size };
+        } else {
+            var sx: std.os.linux.Statx = undefined;
+            if (std.c.statx(fd, "", std.os.linux.AT.EMPTY_PATH, std.os.linux.STATX.BASIC_STATS, &sx) != 0) return null;
+            return .{ .size = @intCast(sx.size) };
+        }
+    }
+};
 const host = @import("mlx_host");
 const mlx = host.mlx;
 const api = @import("sushi_exl3");

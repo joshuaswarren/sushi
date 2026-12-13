@@ -33,6 +33,12 @@ pub fn resolve(buf: []u8, exe_path: []const u8, override: ?[]const u8) Error![:0
 
 /// The running binary's real path (a Homebrew `bin/` symlink resolves to its keg), into `buf`.
 pub fn exePath(buf: *[std.fs.max_path_bytes]u8) ?[]const u8 {
+    if (comptime @import("builtin").os.tag != .macos) {
+        // Linux: the kernel names the binary through /proc/self/exe.
+        const n = std.c.readlink("/proc/self/exe", buf, buf.len);
+        if (n <= 0) return null;
+        return buf[0..@intCast(n)];
+    }
     var raw: [std.fs.max_path_bytes]u8 = undefined;
     var n: u32 = @intCast(raw.len);
     if (std.c._NSGetExecutablePath(&raw, &n) != 0) return null;

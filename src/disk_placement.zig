@@ -738,8 +738,7 @@ fn heldBytes(io: std.Io, dir_abs: []const u8) u64 {
         if (dent.kind != .file) continue;
         var pb: [std.fs.max_path_bytes + 1]u8 = undefined;
         const p = std.fmt.bufPrintSentinel(&pb, "{s}/{s}", .{ dir_abs, dent.name }, 0) catch continue;
-        var st: std.c.Stat = undefined;
-        if (std.c.stat(p.ptr, &st) != 0) continue;
+        const st = io_util.statPath(p.ptr) orelse continue;
         total += @min(@as(u64, @intCast(st.size)), @as(u64, @intCast(st.blocks)) * 512);
     }
     return total;

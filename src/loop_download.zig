@@ -8,6 +8,7 @@
 //! `pack_update_check` / `--no-update-check` for automatic upstream checks, and cleans up `.loop-download-tmp`
 //! on any failure while leaving any existing `<model_dir>/loop` untouched.
 const std = @import("std");
+const cli = @import("cli.zig");
 const builtin = @import("builtin");
 const arch_flags = @import("arch/flags.zig");
 const download_progress = @import("download_progress.zig");
@@ -621,7 +622,7 @@ fn waitExitedUnreaped(pid: std.posix.pid_t, stop_flag: *const std.atomic.Value(b
         info = std.mem.zeroes(std.c.siginfo_t);
         if (waitid(P_PID, @intCast(pid), &info, WEXITED | WNOWAIT | WNOHANG) != 0) {
             if (std.c._errno().* != @backingInt(std.c.E.INTR)) return;
-        } else if (info.pid == pid) return;
+        } else if (cli.siginfoPid(info) == pid) return;
         var ts = std.c.timespec{ .sec = 0, .nsec = 50_000_000 };
         _ = std.c.nanosleep(&ts, null);
     }

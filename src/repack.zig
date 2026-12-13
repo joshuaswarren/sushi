@@ -76,7 +76,9 @@ pub var skip_fsync_for_test: bool = false;
 /// that refuses it.
 pub fn fullSync(fd: std.c.fd_t) !void {
     if (skip_fsync_for_test) return;
-    if (std.c.fcntl(fd, std.c.F.FULLFSYNC) == 0) return;
+    if (comptime @hasDecl(std.c.F, "FULLFSYNC")) {
+        if (std.c.fcntl(fd, std.c.F.FULLFSYNC) == 0) return;
+    }
     if (std.c.fsync(fd) != 0) return error.RepackIoFailed;
 }
 
@@ -113,8 +115,7 @@ pub fn replaceFile(a: std.mem.Allocator, dir: []const u8, name: []const u8, data
     defer a.free(tmp_name);
     const tmp = try pathZ(a, dir, tmp_name);
     defer a.free(tmp);
-    var st: std.c.Stat = undefined;
-    const mode: std.c.mode_t = if (lstat(final.ptr, &st) == 0) st.mode & 0o777 else 0o644;
+    const mode: std.c.mode_t = if (io_util.lstatPath(final.ptr)) |st| st.mode & 0o777 else 0o644;
     const fd = try openFd(tmp, true);
     errdefer unlinkQuiet(tmp);
     {
@@ -652,8 +653,7 @@ pub fn repackPack(gpa: std.mem.Allocator, io: std.Io, dir: []const u8, opts: Opt
     var remaining: u64 = 0;
     for (try indexShards(a, index.object)) |name| {
         const path = try pathZ(a, dir, name);
-        var st: std.c.Stat = undefined;
-        if (lstat(path.ptr, &st) != 0) return error.RepackShardMissing;
+        const st = io_util.lstatPath(path.ptr) orelse return error.RepackShardMissing;
         const fd = try openFd(path, false);
         defer _ = std.c.close(fd);
         const info = try Info.read(a, fd);

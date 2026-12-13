@@ -353,8 +353,7 @@ fn listShards(a: std.mem.Allocator, io: std.Io, dir: []const u8) ![]Shard {
     while (try it.next(io)) |entry| {
         if (!std.mem.endsWith(u8, entry.name, shard_suffix)) continue;
         const path = try repack.pathZ(a, dir, entry.name);
-        var st: std.c.Stat = undefined;
-        if (repack.lstat(path.ptr, &st) != 0) continue;
+        const st = io_util.lstatPath(path.ptr) orelse continue;
         try out.ensureUnusedCapacity(a, 1);
         out.appendAssumeCapacity(.{ .name = try a.dupe(u8, entry.name), .link = std.c.S.ISLNK(st.mode), .size = @intCast(@max(st.size, 0)) });
     }

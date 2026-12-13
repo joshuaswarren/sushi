@@ -80,6 +80,64 @@ int proc_pidinfo(int pid, unsigned long flavor, unsigned long arg, void *buffer,
 int proc_pidfdinfo(int pid, int fd, unsigned long flavor, void *buffer, int buffersize) {
     (void)pid; (void)fd; (void)flavor; (void)buffer; (void)buffersize; return 0;
 }
+/* CoreFoundation / ObjC classes the IOKit paths walk (src/device.zig, src/status.zig,
+ * src/billing/machine.zig): unavailable answers, the callers treat NULL as "no device". */
+void *CFArrayCreateMutable(void *alloc, unsigned long capacity, const void *callBacks) {
+    (void)alloc; (void)capacity; (void)callBacks; return 0;
+}
+void CFArrayAppendValue(void *array, const void *value) { (void)array; (void)value; }
+unsigned long CFArrayGetCount(void *array) { (void)array; return 0; }
+const void *CFArrayGetValueAtIndex(void *array, unsigned long idx) { (void)array; (void)idx; return 0; }
+void *CFDictionaryCreateMutableCopy(void *alloc, unsigned long capacity, const void *theDict) {
+    (void)alloc; (void)capacity; (void)theDict; return 0;
+}
+const void *CFDictionaryGetValue(const void *theDict, const void *key) { (void)theDict; (void)key; return 0; }
+void CFDictionarySetValue(void *theDict, const void *key, const void *value) { (void)theDict; (void)key; (void)value; }
+void *objc_getClass(const char *name) { (void)name; return 0; }
+void *class_getClassMethod(void *cls, void *sel) { (void)cls; (void)sel; return 0; }
+const char *CFStringGetCString(const void *theString, char *buffer, unsigned long bufferSize, unsigned long encoding) {
+    (void)theString; (void)buffer; (void)bufferSize; (void)encoding; return 0;
+}
+/* CF callback tables are data symbols (src/energy.zig); never dereferenced off Darwin. */
+static const void *cf_type_callbacks[5] = {0};
+const void *kCFTypeArrayCallBacks = &cf_type_callbacks;
+static const void *cf_type_dict_callbacks[6] = {0};
+const void *kCFTypeDictionaryValueCallBacks = &cf_type_dict_callbacks;
+/* Objective-C blocks runtime + the notify(3) daemon channel (src/status.zig) */
+int _NSConcreteStackBlock[32] = {0};
+unsigned int notify_register_check(const char *name, int *token) { (void)name; (void)token; return 1; }
+unsigned int notify_get_state(int token, unsigned long long *state) { (void)token; (void)state; return 1; }
+int proc_listpidspath(unsigned long kind, unsigned long flavor, const char *path, unsigned long pathflavor, void *buffer, int buffer_size) {
+    (void)kind; (void)flavor; (void)path; (void)pathflavor; (void)buffer; (void)buffer_size; return 0;
+}
+/* APFS CoW clone (src/encoder/pack.zig): "unsupported" makes the caller copy. */
+int clonefile(const char *from, const char *to, int flags) { (void)from; (void)to; (void)flags; return -1; }
+
+/* MLX Metal-side introspection the macOS code reaches behind stream gates; off
+ * Metal they must never run, and "no" is the true answer (src/mlx.zig, src/billing). */
+void *_mlx_array_metal_buffer(const void *a) { (void)a; return 0; }
+int _mlx_array_is_donatable(const void *a) { (void)a; return 0; }
+void *mlx_get_external_memory(void) { return 0; }
+unsigned long mlx_get_transient_peak(void) { return 0; }
+void mlx_reset_transient_peak(void) {}
+void mlx_set_transient_limit(unsigned long limit) { (void)limit; }
+unsigned long mlx_metal_command_buffer_count(void) { return 0; }
+void mlx_metal_set_max_mb_per_buffer(unsigned long mb) { (void)mb; }
+
+/* Video-frame extraction is an AVFoundation .m implementation: off macOS the
+ * media pipeline answers "extraction failed" (src/request_media.zig). */
+int sushi_extract_video_frames(const unsigned char *data, unsigned long data_len, const char *ext,
+                               double requested_fps, unsigned int max_frames, unsigned int default_max_frames,
+                               unsigned int max_target_side, unsigned int max_edge, unsigned long long max_frame_pixels,
+                               unsigned long long max_total_pixels, unsigned long long max_working_set_bytes,
+                               unsigned long long max_extract_ms, void *out) {
+    (void)data; (void)data_len; (void)ext; (void)requested_fps; (void)max_frames; (void)default_max_frames;
+    (void)max_target_side; (void)max_edge; (void)max_frame_pixels; (void)max_total_pixels;
+    (void)max_working_set_bytes; (void)max_extract_ms; (void)out;
+    return -1; /* SUSHI_VIDEO_ERR (never OK) */
+}
+void sushi_free_video_frames(void *frames) { (void)frames; }
+
 /* libc: the BSD names exist on Darwin only (src/sushibar/sushibar_proc.zig) */
 int sysctl(const int *name, unsigned int namelen, void *oldp, size_t *oldlenp, const void *newp, size_t newlen) {
     (void)name; (void)namelen; (void)oldp; (void)oldlenp; (void)newp; (void)newlen;
