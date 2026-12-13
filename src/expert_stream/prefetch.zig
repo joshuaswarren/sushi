@@ -5,6 +5,7 @@
 //! (`cache`, `metrics`, `store`, `slabs`, `txn`) and shared IO/plan modules. Never imports
 //! `expert_stream.zig`, `scheduler.zig`, `server.zig`, or architecture modules.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const io_mod = @import("../expert_io.zig");
 const quant = @import("../expert_quant.zig");
 const expert_drop = @import("../expert_drop.zig");
@@ -89,7 +90,7 @@ pub const PrefillTask = struct {
         const task = try allocator.create(PrefillTask);
         errdefer allocator.destroy(task);
         task.* = .{ .pool = pool, .fds = fds };
-        task.thread = try std.Thread.spawn(.{ .stack_size = 128 * 1024 }, main, .{task});
+        task.thread = try std.Thread.spawn(.{ .stack_size = io_util.stackSize(128 * 1024) }, main, .{task});
         return task;
     }
 
@@ -391,7 +392,7 @@ pub const Prefetcher = struct {
         });
         errdefer pool.destroy();
         pf.* = .{ .host = host, .pool = pool, .thread = undefined, .credit = credit, .min_bytes = min_bytes };
-        pf.thread = try std.Thread.spawn(.{ .stack_size = 256 * 1024 }, workerMain, .{pf});
+        pf.thread = try std.Thread.spawn(.{ .stack_size = io_util.stackSize(256 * 1024) }, workerMain, .{pf});
         return pf;
     }
 

@@ -36,9 +36,8 @@ var hint_failure_logged: bool = false;
 
 pub fn applyReadHints(fd: std.c.fd_t, hints: ReadHints) void {
     var failed = false;
-    const want: c_int = if (hints.nocache) 1 else 0;
-    if (std.c.fcntl(fd, std.c.F.NOCACHE, want) != 0) failed = true;
-    if (hints.readahead_off and std.c.fcntl(fd, std.c.F.RDAHEAD, @as(c_int, 0)) != 0) failed = true;
+    if (!io_util.setNoCache(fd, hints.nocache)) failed = true;
+    if (hints.readahead_off and !io_util.setReadAhead(fd, false)) failed = true;
     if (failed and !hint_failure_logged) {
         hint_failure_logged = true;
         log.warn("[expert-io] read hints declined (fd {d})\n", .{fd});
@@ -330,7 +329,7 @@ pub const FillPool = struct {
         var started: usize = 0;
         errdefer pool.shutdown(started);
         for (threads, 0..) |*thread, i| {
-            thread.* = try std.Thread.spawn(.{ .stack_size = 128 * 1024 }, workerMain, .{ pool, i });
+            thread.* = try std.Thread.spawn(.{ .stack_size = io_util.stackSize(128 * 1024) }, workerMain, .{ pool, i });
             started += 1;
         }
         return pool;
@@ -1869,7 +1868,7 @@ pub const IoPool = struct {
         const start_gen = self.generation;
         while (self.spawned < want_helpers) {
             const id = self.spawned;
-            self.threads[id] = std.Thread.spawn(.{ .stack_size = 128 * 1024 }, workerMain, .{ self, id, start_gen }) catch break;
+            self.threads[id] = std.Thread.spawn(.{ .stack_size = io_util.stackSize(128 * 1024) }, workerMain, .{ self, id, start_gen }) catch break;
             self.spawned += 1;
         }
 

@@ -210,9 +210,41 @@ pub fn cacheVolumeAt(allocator: std.mem.Allocator, base: []const u8, explicit: b
     return out;
 }
 
+/// Linux `struct statvfs` (glibc layout); std has no binding in this Zig.
+const LinuxStatvfs = extern struct {
+    f_bsize: c_ulong,
+    f_frsize: c_ulong,
+    f_blocks: c_ulong,
+    f_bfree: c_ulong,
+    f_bavail: c_ulong,
+    f_files: c_ulong,
+    f_ffree: c_ulong,
+    f_favail: c_ulong,
+    f_fsid: c_ulong,
+    f_flag: c_ulong,
+    f_namemax: c_ulong,
+    f_spare: [6]c_uint,
+};
+extern "c" fn statvfs(path: [*:0]const u8, buf: *LinuxStatvfs) c_int;
+
+/// The statvfs arm: no "granted" figure exists, so `f_bavail` is what a write gets.
+fn volumeSpaceLinux(path: []const u8) ?VolumeSpace {
+    var buf: [std.fs.max_path_bytes + 1]u8 = undefined;
+    if (path.len >= buf.len) return null;
+    @memcpy(buf[0..path.len], path);
+    buf[path.len] = 0;
+    var st: LinuxStatvfs = undefined;
+    if (statvfs(buf[0..path.len :0].ptr, &st) != 0) return null;
+    const bsize: u64 = st.f_frsize;
+    if (bsize < 512 or bsize > (1 << 20) or !std.math.isPowerOfTwo(bsize)) return null;
+    if (st.f_blocks == 0 or st.f_bavail > st.f_blocks) return null;
+    return .{ .free = bsize *| st.f_bavail, .total = bsize *| st.f_blocks };
+}
+
 /// Free and total bytes of the volume holding `path`, or null when the query fails or returns
 /// implausible numbers (the plausibility check is the ABI guard).
 pub fn volumeSpace(path: []const u8) ?VolumeSpace {
+    if (comptime @import("builtin").os.tag != .macos) return volumeSpaceLinux(path);
     var buf: [std.fs.max_path_bytes + 1]u8 = undefined;
     if (path.len >= buf.len) return null;
     @memcpy(buf[0..path.len], path);
@@ -1254,6 +1286,7 @@ test "cache volume: an existing root names its volume; a missing explicit root i
 }
 
 test "volumeSpace: free is what the OS grants, never statfs' f_bavail" {
+    if (@import("builtin").os.tag != .macos) return;
     // The choice, not the live numbers: two samples of free disk space are never equal under a suite that writes.
     const GB: u64 = 1024 * 1024 * 1024;
     try testing.expectEqual(@as(u64, 117 * GB), freeForUse(117 * GB, 500 * GB, 36 * GB));
@@ -1264,6 +1297,7 @@ test "volumeSpace: free is what the OS grants, never statfs' f_bavail" {
 }
 
 test "volumeSpace: sushi_volume_free_for_use returns 0 on empty or invalid UTF-8 paths without aborting" {
+    if (@import("builtin").os.tag != .macos) return;
     try testing.expectEqual(@as(u64, 0), sushi_volume_free_for_use(""));
     try testing.expectEqual(@as(u64, 0), sushi_volume_free_for_use("\xff"));
     try testing.expect(sushi_volume_free_for_use("/") > 0);

@@ -927,8 +927,7 @@ pub fn fileFingerprint(path: []const u8) ?u64 {
     const fd = std.c.open(pbuf[0..path.len :0], .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
     if (fd < 0) return null;
     defer _ = std.c.close(fd);
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0) return null;
+    const st = io_util.fstatFd(fd) orelse return null;
     const size: u64 = @intCast(@max(st.size, 0));
     var h = std.hash.Fnv1a_64.init();
     h.update(std.mem.asBytes(&size));

@@ -349,8 +349,8 @@ pub fn validateHeaderLen(hlen: u64, file_size: u64) !u64 {
 
 /// Reads and frames the raw safetensors JSON header from `fd` with `fstat` and canonical bounds checks.
 pub fn readHeaderJsonFd(allocator: Allocator, fd: std.c.fd_t) !RawHeaderJson {
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0 or st.size < 0) return error.InvalidSafetensorsHeader;
+    const st = io_util.fstatFd(fd) orelse return error.InvalidSafetensorsHeader;
+    if (st.size < 0) return error.InvalidSafetensorsHeader;
     const file_size: u64 = @intCast(st.size);
     if (file_size < 8) return error.SafetensorsUnexpectedEof;
     var len_bytes: [8]u8 = undefined;

@@ -399,8 +399,23 @@ const SlotLease = struct {
                 }
             }
             const dir_fd = openRetry(path.ptr, dir_flags, 0) orelse continue;
-            var st: std.c.Stat = undefined;
-            if (std.c.fstat(dir_fd, &st) != 0 or st.uid != uid or (st.mode & std.c.S.IFMT) != std.c.S.IFDIR) {
+            // The runner is its own module, so it cannot import src/io_util.zig: stat the
+            // descriptor inline, with statx where std.c.fstat does not exist.
+            const st = blk: {
+                if (comptime builtin.os.tag == .macos) {
+                    var s: std.c.Stat = undefined;
+                    if (std.c.fstat(dir_fd, &s) != 0) break :blk null;
+                    break :blk .{ .uid = @as(u32, @intCast(s.uid)), .mode = @as(u32, @intCast(s.mode)) };
+                } else {
+                    var s: std.os.linux.Statx = undefined;
+                    if (std.c.statx(dir_fd, "", std.os.linux.AT.EMPTY_PATH, std.os.linux.STATX.BASIC_STATS, &s) != 0) break :blk null;
+                    break :blk .{ .uid = s.uid, .mode = s.mode };
+                }
+            } orelse {
+                _ = close(dir_fd);
+                return null;
+            };
+            if (st.uid != uid or (st.mode & std.c.S.IFMT) != std.c.S.IFDIR) {
                 _ = close(dir_fd);
                 return null;
             }

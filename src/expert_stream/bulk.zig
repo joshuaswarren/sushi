@@ -426,7 +426,7 @@ pub fn BulkFor(comptime Engine: type) type {
             const task = try self.allocator.create(AsyncTask);
             errdefer self.allocator.destroy(task);
             task.* = .{ .thread = undefined, .kind = .warm_cache };
-            task.thread = try std.Thread.spawn(.{ .stack_size = 512 * 1024 }, asyncBulkMain, .{ self, task });
+            task.thread = try std.Thread.spawn(.{ .stack_size = io_util.stackSize(512 * 1024) }, asyncBulkMain, .{ self, task });
             self.async_task = task;
         }
 
@@ -461,7 +461,7 @@ pub fn BulkFor(comptime Engine: type) type {
             const task = try self.allocator.create(AsyncTask);
             errdefer self.allocator.destroy(task);
             task.* = .{ .thread = undefined, .kind = .resident };
-            task.thread = try std.Thread.spawn(.{ .stack_size = 512 * 1024 }, asyncBulkMain, .{ self, task });
+            task.thread = try std.Thread.spawn(.{ .stack_size = io_util.stackSize(512 * 1024) }, asyncBulkMain, .{ self, task });
             self.async_task = task;
         }
 

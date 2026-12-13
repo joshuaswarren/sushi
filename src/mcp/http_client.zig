@@ -6,6 +6,7 @@
 //! AND wake any condvar-blocked tool (e.g. `agent_status(wait_ms=...)`) with 0% idle polling CPU
 //! and zero FD-reuse or lost-cancellation TOCTOU races.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const posix = std.posix;
 
 pub const CancelSlot = struct {
@@ -470,8 +471,7 @@ pub fn postSseStream(
     defer _ = std.c.close(sock);
     _ = std.c.fcntl(sock, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC));
 
-    const one: c_int = 1;
-    _ = std.c.setsockopt(sock, posix.SOL.SOCKET, posix.SO.NOSIGPIPE, @ptrCast(&one), @sizeOf(c_int));
+    io_util.setNoSigPipe(sock);
     const snd_tv: posix.timeval = .{ .sec = opts.send_timeout_sec, .usec = 0 };
     _ = std.c.setsockopt(sock, posix.SOL.SOCKET, posix.SO.SNDTIMEO, @ptrCast(&snd_tv), @sizeOf(posix.timeval));
     const rcv_tv: posix.timeval = .{ .sec = opts.recv_timeout_sec, .usec = 0 };
@@ -645,8 +645,7 @@ pub fn requestWithOptions(
     _ = std.c.fcntl(sock, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC));
 
     // Avoid SIGPIPE on peer close; bound stalled sockets.
-    const one: c_int = 1;
-    _ = std.c.setsockopt(sock, posix.SOL.SOCKET, posix.SO.NOSIGPIPE, @ptrCast(&one), @sizeOf(c_int));
+    io_util.setNoSigPipe(sock);
     const snd_tv: posix.timeval = .{ .sec = opts.send_timeout_sec, .usec = 0 };
     _ = std.c.setsockopt(sock, posix.SOL.SOCKET, posix.SO.SNDTIMEO, @ptrCast(&snd_tv), @sizeOf(posix.timeval));
     const rcv_tv: posix.timeval = .{ .sec = opts.recv_timeout_sec, .usec = 0 };

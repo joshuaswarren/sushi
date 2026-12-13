@@ -1,6 +1,7 @@
 //! Machine limits, declared wired ceiling, GPU floor, command-buffer cadence, raw/fit memory readings,
 //! promised active bytes, available bytes, and settle waits (MLX-free, host tier).
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const device = @import("sushi_device");
 const model_mod = @import("../model.zig");
 const log = @import("../log.zig");
@@ -167,6 +168,7 @@ var wired_limit_read: bool = false;
 pub fn wiredLimitBytes() u64 {
     if (wired_limit_mb_override.*) |mb| return mb *| (1024 * 1024);
     if (wired_limit_read) return wired_limit_bytes_cached;
+    if (comptime @import("builtin").os.tag != .macos) return 0;
     var v: u32 = 0;
     var len: usize = @sizeOf(u32);
     wired_limit_bytes_cached = if (sysctlbyname("iogpu.wired_limit_mb", @ptrCast(&v), &len, null, 0) == 0)
@@ -379,6 +381,7 @@ pub const WireLimits = struct { iogpu_mb: u64 = 0, global_user_bytes: u64 = 0, u
 
 /// Read fresh on every call, unlike `wiredLimitBytes`: the model page shows a limit raised since sushi started.
 pub fn wireLimitsNow() WireLimits {
+    if (comptime @import("builtin").os.tag != .macos) return .{ .iogpu_mb = 0, .global_user_bytes = 0, .user_bytes = 0 };
     var mb: u32 = 0;
     var len: usize = @sizeOf(u32);
     return .{
@@ -409,6 +412,7 @@ pub fn wiredLimitMbThatFits(needed: u64, beside: u64, total_ram: u64) ?u64 {
 }
 
 pub fn readSysctlU64(name: [*:0]const u8) u64 {
+    if (comptime @import("builtin").os.tag != .macos) return 0;
     var v: u64 = 0;
     var len: usize = @sizeOf(u64);
     return if (sysctlbyname(name, @ptrCast(&v), &len, null, 0) == 0 and len == @sizeOf(u64)) v else 0;
@@ -643,6 +647,11 @@ extern "c" fn objc_autoreleasePoolPop(pool: ?*anyopaque) void;
 
 /// Get the Metal max buffer allocation limit (~75% of system unified memory).
 pub fn getMetalBufferLimit() u64 {
+    if (comptime @import("builtin").os.tag != .macos) {
+        const mem = io_util.procFieldKb("/proc/meminfo", "MemTotal:") *| 1024;
+        if (mem == 0) return 8 * 1024 * 1024 * 1024;
+        return mem * 75 / 100;
+    }
     var mem: u64 = 0;
     var len: usize = @sizeOf(u64);
     _ = sysctlbyname("hw.memsize", @ptrCast(&mem), &len, null, 0);

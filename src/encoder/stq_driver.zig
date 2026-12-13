@@ -8,6 +8,7 @@
 //! - `StqWriter(ArchSpec)`: unified checkpoint-to-STQ writer for architectures with per-layer expert + trunk
 //!   shards, synthetic / identity-Hessian / capture modes, batched trunk LDLQ rounding, and atomic synced publish.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const host = @import("mlx_host");
 const mlx = host.mlx;
 const api = @import("sushi_exl3");
@@ -164,8 +165,7 @@ pub fn fileSize(a: std.mem.Allocator, path: []const u8) !u64 {
     const fd = std.c.open(z.ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
     if (fd < 0) return error.CaptureFileMissing;
     defer _ = std.c.close(fd);
-    var s: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &s) != 0) return error.CaptureFileMissing;
+    const s = io_util.fstatFd(fd) orelse return error.CaptureFileMissing;
     return @intCast(s.size);
 }
 

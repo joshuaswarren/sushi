@@ -2,6 +2,7 @@
 //! the descriptors run out (host tier, MLX-free).
 
 const std = @import("std");
+const io_util = @import("io_util.zig");
 const builtin = @import("builtin");
 const log = @import("log.zig");
 
@@ -116,12 +117,31 @@ pub fn takeCensus(gpa: std.mem.Allocator, dir_buf: []u8) !Census {
         const fd: std.c.fd_t = @intCast(i);
         if (std.c.fcntl(fd, std.c.F.GETFD) == -1) continue;
         open += 1;
-        var st: std.c.Stat = undefined;
-        const mode = if (std.c.fstat(fd, &st) == 0) st.mode & std.c.S.IFMT else 0;
+        const mode = if (io_util.fstatFd(fd)) |st| st.mode & std.c.S.IFMT else 0;
         if (mode == std.c.S.IFSOCK) {
             kinds.getPtr(.sockets).* += 1;
         } else if (mode == std.c.S.IFIFO) {
             kinds.getPtr(.pipes).* += 1;
+        } else if (builtin.os.tag != .macos and mode != 0) {
+            // Linux has no F.GETPATH: /proc/self/fd/<fd> names where the descriptor points.
+            var link_buf: [64]u8 = undefined;
+            const link = std.fmt.bufPrintSentinel(&link_buf, "/proc/self/fd/{d}", .{fd}, 0) catch {
+                kinds.getPtr(.other).* += 1;
+                continue;
+            };
+            const n = std.c.readlink(link, &path_buf, path_buf.len);
+            if (n <= 0) {
+                kinds.getPtr(.other).* += 1;
+                continue;
+            }
+            const path = path_buf[0..@intCast(n)];
+            const dir = if (mode == std.c.S.IFDIR) path else std.fs.path.dirname(path) orelse path;
+            const gop = try dirs.getOrPut(a, dir);
+            if (!gop.found_existing) {
+                gop.key_ptr.* = try a.dupe(u8, dir);
+                gop.value_ptr.* = 0;
+            }
+            gop.value_ptr.* += 1;
         } else if (builtin.os.tag == .macos and mode != 0 and std.c.fcntl(fd, std.c.F.GETPATH, &path_buf) != -1) {
             const path = std.mem.sliceTo(&path_buf, 0);
             const dir = if (mode == std.c.S.IFDIR) path else std.fs.path.dirname(path) orelse path;

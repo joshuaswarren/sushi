@@ -287,8 +287,7 @@ pub fn holdsData(dir: []const u8, boundaries: usize) !bool {
 }
 
 fn fdBytes(fd: std.c.fd_t) !u64 {
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0) return error.HiddenCaptureOpenFailed;
+    const st = io_util.fstatFd(fd) orelse return error.HiddenCaptureOpenFailed;
     return @intCast(st.size);
 }
 
@@ -308,8 +307,11 @@ fn openAppend(dir: []const u8, name: []const u8) !std.c.fd_t {
     if (std.c._errno().* != @intFromEnum(std.c.E.EXIST)) return error.HiddenCaptureOpenFailed;
     const fd = std.c.open(path.ptr, .{ .ACCMODE = .WRONLY, .NOFOLLOW = true, .APPEND = true }, @as(std.c.mode_t, 0));
     if (fd < 0) return if (std.c._errno().* == @intFromEnum(std.c.E.LOOP)) error.HiddenCaptureNotPrivateFile else error.HiddenCaptureOpenFailed;
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0 or !std.c.S.ISREG(@intCast(st.mode)) or st.nlink != 1) {
+    const st = io_util.fstatFd(fd) orelse {
+        _ = std.c.close(fd);
+        return error.HiddenCaptureNotPrivateFile;
+    };
+    if (!std.c.S.ISREG(@intCast(st.mode)) or st.nlink != 1) {
         _ = std.c.close(fd);
         return error.HiddenCaptureNotPrivateFile;
     }

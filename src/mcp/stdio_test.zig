@@ -1,5 +1,6 @@
 // Unit tests extracted from src/mcp/stdio.zig.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const builtin = @import("builtin");
 const json_text = @import("../text/json_text.zig");
 const mcp_http = @import("http_client.zig");
@@ -521,8 +522,7 @@ test "mcp_stdio: board_post, board_read, board_wait, cancel, agent_spawn(name) w
 
         fn handle(self: *@This(), cfd: posix.socket_t) void {
             defer _ = std.c.close(cfd);
-            const one_v: c_int = 1;
-            _ = std.c.setsockopt(cfd, posix.SOL.SOCKET, posix.SO.NOSIGPIPE, @ptrCast(&one_v), @sizeOf(c_int));
+            io_util.setNoSigPipe(cfd);
             var req_buf: [65536]u8 = undefined;
             var total: usize = 0;
             while (total < req_buf.len) {
@@ -1585,8 +1585,7 @@ test "mcp_stdio: agent_set_max_turns validates bounds, mutual exclusion, worker_
                 defer _ = std.c.close(cfd);
                 if (self.stop.load(.acquire)) break;
                 if (comptime builtin.os.tag.isDarwin()) {
-                    const nosig: c_int = 1;
-                    _ = std.c.setsockopt(cfd, posix.SOL.SOCKET, posix.SO.NOSIGPIPE, @ptrCast(&nosig), @sizeOf(c_int));
+                    io_util.setNoSigPipe(cfd);
                 }
                 var req_buf: [65536]u8 = undefined;
                 var total: usize = 0;

@@ -5,6 +5,7 @@
 //! MLX-free and Metal-free: the forward, the server and the TP ranks consume `Active`.
 
 const std = @import("std");
+const io_util = @import("io_util.zig");
 const builtin = @import("builtin");
 const rpc = @import("tp/rpc.zig");
 
@@ -64,8 +65,7 @@ pub fn loadKeyFile(path: []const u8) KeyError![32]u8 {
     const fd = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .NOFOLLOW = true, .NONBLOCK = true }, @as(std.c.mode_t, 0));
     if (fd < 0) return if (std.c._errno().* == @backingInt(std.c.E.LOOP)) error.NotRegular else error.Unreadable;
     defer _ = std.c.close(fd);
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0) return error.Unreadable;
+    const st = io_util.fstatFd(fd) orelse return error.Unreadable;
     const mode: u32 = @intCast(st.mode);
     if (mode & std.posix.S.IFMT != std.posix.S.IFREG) return error.NotRegular;
     if (@as(u32, @intCast(st.uid)) != std.c.getuid()) return error.NotOwner;

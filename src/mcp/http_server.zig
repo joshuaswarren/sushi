@@ -11,6 +11,7 @@
 //!   with `sushi mcp` (zero duplicated protocol or tool code).
 //! - Blocks inside kernel `poll([listen_fd, wake_pipe_r], -1)` at 0.0% idle CPU and exits in <1ms on `stop()`.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 pub const posix = std.posix;
 const fast_model = @import("../fast_model.zig");
 const http = @import("../http.zig");
@@ -354,8 +355,7 @@ pub const HttpMcpServer = struct {
             }
             const cfd: posix.socket_t = @intCast(cfd_raw);
             _ = std.c.fcntl(cfd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC));
-            const one: c_int = 1;
-            _ = std.c.setsockopt(cfd, posix.SOL.SOCKET, posix.SO.NOSIGPIPE, @ptrCast(&one), @sizeOf(c_int));
+            io_util.setNoSigPipe(cfd);
 
             if (!self.tryConnEnter()) {
                 sendSimpleResponse(cfd, "503 Service Unavailable", "text/plain", "Too many concurrent MCP requests");

@@ -773,7 +773,7 @@ pub const LoadPipelines = struct {
         if (archive_needed) {
             if (async_archive) {
                 if (ArchiveWriteJob.create(p.io, p.key, p.archive_build, dir, registry.recipes())) |job| {
-                    if (std.Thread.spawn(.{ .stack_size = 512 * 1024 }, ArchiveWriteJob.run, .{job})) |th| {
+                    if (std.Thread.spawn(.{ .stack_size = io_util.stackSize(512 * 1024) }, ArchiveWriteJob.run, .{job})) |th| {
                         self.archive_job = job;
                         self.archive_thread = th;
                         return;

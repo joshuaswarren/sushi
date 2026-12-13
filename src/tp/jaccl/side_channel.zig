@@ -1,5 +1,6 @@
 //! Device-matrix JSON topology loader, TCP coordinator side-channel, and formation options.
 const std = @import("std");
+const io_util = @import("../../io_util.zig");
 const builtin = @import("builtin");
 const common = @import("common.zig");
 const c = common.c;
@@ -147,8 +148,7 @@ fn readRegularDevicesFile(allocator: std.mem.Allocator, path: []const u8) ![]u8 
     const fd = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, @as(std.c.mode_t, 0));
     if (fd < 0) return error.JacclDevicesFileError;
     defer _ = std.c.close(fd);
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0) return error.JacclDevicesFileError;
+    const st = io_util.fstatFd(fd) orelse return error.JacclDevicesFileError;
     if ((@as(u32, @intCast(st.mode)) & std.posix.S.IFMT) != std.posix.S.IFREG) return error.JacclDevicesFileError;
     const limit: usize = 1 << 20;
     if (st.size < 0 or @as(u64, @intCast(st.size)) > limit) return error.JacclDevicesFileError;
@@ -220,7 +220,7 @@ fn bindToSubnet(sock: c_int, dst: *const c.struct_sockaddr_in) void {
         if (smask.sin_addr.s_addr == 0) continue;
         if ((sin.sin_addr.s_addr & smask.sin_addr.s_addr) == (dst_ip & smask.sin_addr.s_addr)) {
             var local: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-            local.sin_len = @sizeOf(c.struct_sockaddr_in);
+            if (comptime builtin.os.tag.isDarwin()) local.sin_len = @sizeOf(c.struct_sockaddr_in);
             local.sin_family = c.AF_INET;
             local.sin_port = 0;
             local.sin_addr = sin.sin_addr;
@@ -444,7 +444,7 @@ pub const TcpSideChannel = struct {
             _ = c.setsockopt(listen_sock, c.SOL_SOCKET, c.SO_REUSEPORT, &one, @sizeOf(c_int));
 
             var addr: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-            addr.sin_len = @sizeOf(c.struct_sockaddr_in);
+            if (comptime builtin.os.tag.isDarwin()) addr.sin_len = @sizeOf(c.struct_sockaddr_in);
             addr.sin_family = c.AF_INET;
             addr.sin_port = std.mem.nativeToBig(u16, hp.port);
             if (std.mem.eql(u8, hp.ip_z, "0.0.0.0") or hp.ip_z.len == 0) {
@@ -463,6 +463,9 @@ pub const TcpSideChannel = struct {
             for (0..size - 1) |_| {
                 const peer_sock = try acceptPeer(listen_sock, deadline_ms, opts.cancel);
                 errdefer _ = c.close(peer_sock);
+                // Darwin inherits the listener's O_NONBLOCK onto accepted sockets; Linux does
+                // not, so every accepted peer is set explicitly (the deadline contract).
+                try setNonBlocking(peer_sock);
                 _ = c.setsockopt(peer_sock, c.SOL_SOCKET, c.SO_KEEPALIVE, &one, @sizeOf(c_int));
                 setNoSigpipe(peer_sock);
                 var peer_rank_i32: i32 = -1;
@@ -474,7 +477,7 @@ pub const TcpSideChannel = struct {
             }
         } else {
             var dst: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-            dst.sin_len = @sizeOf(c.struct_sockaddr_in);
+            if (comptime builtin.os.tag.isDarwin()) dst.sin_len = @sizeOf(c.struct_sockaddr_in);
             dst.sin_family = c.AF_INET;
             dst.sin_port = std.mem.nativeToBig(u16, hp.port);
             if (c.inet_pton(c.AF_INET, hp.ip_z.ptr, &dst.sin_addr) != 1) {

@@ -318,6 +318,10 @@ pub fn addBuild(d: *Digest, io: std.Io, engine_digest: []const u8, gpu_arch: []c
 }
 
 fn addOsBuild(d: *Digest) !void {
+    if (comptime @import("builtin").os.tag != .macos) {
+        d.add("os build", "linux");
+        return;
+    }
     var os: [64]u8 = undefined;
     var len: usize = os.len;
     if (sysctlbyname("kern.osversion", &os, &len, null, 0) != 0) return error.OsBuildUnknown;
@@ -1831,6 +1835,7 @@ test "pipeline manifest: symlinked shard size changes pack key across root, subd
 }
 
 test "pipeline manifest: addArchiveBuild excludes LC_UUID, tracks metallib/gpu/os, and archiveKeyPath isolates archives dir" {
+    if (@import("builtin").os.tag != .macos) return error.SkipZigTest;
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

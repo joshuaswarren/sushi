@@ -1,5 +1,6 @@
 // Unit tests extracted from src/mcp/http_server.zig.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const fast_model = @import("../fast_model.zig");
 const http_head = @import("../http_head.zig");
 const worker_log = @import("worker_log.zig");
@@ -367,8 +368,7 @@ const TestMockSushiSse = struct {
 
     fn handleClient(self: *TestMockSushiSse, cfd: posix.socket_t) void {
         defer _ = std.c.close(cfd);
-        const one: c_int = 1;
-        _ = std.c.setsockopt(cfd, posix.SOL.SOCKET, posix.SO.NOSIGPIPE, @ptrCast(&one), @sizeOf(c_int));
+        io_util.setNoSigPipe(cfd);
 
         var req_buf: [65536]u8 = undefined;
         var total: usize = 0;

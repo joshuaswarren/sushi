@@ -35,15 +35,17 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const strip_opt = b.option(bool, "strip", "Strip DWARF debug info (default: true for ReleaseFast/ReleaseSmall, false for Debug/ReleaseSafe)");
     const strip = resolveStrip(strip_opt, optimize);
+    const is_macos = target.result.os.tag == .macos;
 
     const macos_sdk = deps.resolveMacosSdk(b, target);
     const macos_sdk_frameworks: ?[]const u8 = if (macos_sdk) |sdk| b.fmt("{s}/System/Library/Frameworks", .{sdk}) else null;
 
-    if (target.result.os.tag == .macos) {
+    if (is_macos) {
         deps.verifyBrewDeps(b);
         deps.verifyMlxStage(b);
+    } else {
+        deps.verifyMlxStageLinux(b);
     }
-    if (builtin.os.tag != .macos) return;
 
     // Version: SemVer, build.zig.zon's `.version` unless the release workflow
     // passes the tag's version (release.sh checks the two agree).
@@ -111,7 +113,8 @@ pub fn build(b: *std.Build) void {
     }, strip);
 
     const stb_mod = addCHeaderModule(b, b.path("lib/stb_image.h"), b.path("lib"), target, optimize, strip);
-    const webp_mod = addCHeaderModule(b, .{ .cwd_relative = "/opt/homebrew/include/webp/decode.h" }, .{ .cwd_relative = "/opt/homebrew/include" }, target, optimize, strip);
+    const webp_include: []const u8 = if (is_macos) "/opt/homebrew/include" else "/usr/include";
+    const webp_mod = addCHeaderModule(b, .{ .cwd_relative = b.fmt("{s}/webp/decode.h", .{webp_include}) }, .{ .cwd_relative = webp_include }, target, optimize, strip);
     const device_mod = addDeviceModule(b, target, optimize, strip);
     const webui_mod = webui_gen.addWebuiModule(b, target, optimize, strip);
 
@@ -135,21 +138,29 @@ pub fn build(b: *std.Build) void {
     mod.addImport("sushi_encoder", addEncoderModule(b, mod, exl3_mod, device_mod, target, optimize, strip));
 
     const exe = b.addExecutable(.{ .name = "sushi", .root_module = mod });
-    exe.headerpad_max_install_names = true;
+    if (is_macos) exe.headerpad_max_install_names = true;
 
-    const sushi_metallibs = metallib.addSushiMetallib(b, target, archs, folders);
-    const install_metallib = b.addInstallFileWithDir(sushi_metallibs.ship, .lib, "sushi.metallib");
-    const install_manifest = b.addInstallFileWithDir(sushi_metallibs.manifest, .lib, "sushi.metallib.manifest.json");
-    const install_ubench_metallib = b.addInstallFileWithDir(sushi_metallibs.with_tests, .lib, "sushi-ubench.metallib");
-    b.getInstallStep().dependOn(&install_metallib.step);
-    b.getInstallStep().dependOn(&install_manifest.step);
-    b.installArtifact(sushi_metallibs.gen_exe);
-    const metallib_step = b.step("sushi-metallib", "Compile and install zig-out/lib/sushi.metallib");
-    metallib_step.dependOn(&install_metallib.step);
-    metallib_step.dependOn(&install_manifest.step);
+    // The Metal library needs `xcrun metal`; a Linux/Vulkan build has none, and every test that
+    // wants one is handed /dev/null instead (see the SUSHI_METALLIB args below).
+    const sushi_metallibs: ?metallib.SushiMetallibs = if (is_macos) metallib.addSushiMetallib(b, target, archs, folders) else null;
+    var metallib_ship_step: ?*std.Build.Step = null;
+    var metallib_ubench_step: ?*std.Build.Step = null;
+    if (sushi_metallibs) |sm| {
+        const install_metallib = b.addInstallFileWithDir(sm.ship, .lib, "sushi.metallib");
+        const install_manifest = b.addInstallFileWithDir(sm.manifest, .lib, "sushi.metallib.manifest.json");
+        const install_ubench_metallib = b.addInstallFileWithDir(sm.with_tests, .lib, "sushi-ubench.metallib");
+        b.getInstallStep().dependOn(&install_metallib.step);
+        b.getInstallStep().dependOn(&install_manifest.step);
+        b.installArtifact(sm.gen_exe);
+        const metallib_step = b.step("sushi-metallib", "Compile and install zig-out/lib/sushi.metallib");
+        metallib_step.dependOn(&install_metallib.step);
+        metallib_step.dependOn(&install_manifest.step);
+        metallib_ship_step = &install_metallib.step;
+        metallib_ubench_step = &install_ubench_metallib.step;
+    }
 
     b.installArtifact(exe);
-    b.installArtifact(addSushibar(b, target, optimize, strip, macos_sdk_frameworks));
+    if (is_macos) b.installArtifact(addSushibar(b, target, optimize, strip, macos_sdk_frameworks));
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
@@ -202,7 +213,7 @@ pub fn build(b: *std.Build) void {
     if (test_log) |path| if (!std.fs.path.isAbsolute(path)) std.debug.panic("-Dtest-log={s} is not an absolute path", .{path});
 
     const test_build = b.step("test-build", "Compile unit tests without running them");
-    test_build.dependOn(&install_metallib.step);
+    if (metallib_ship_step) |s| test_build.dependOn(s);
     const test_step = b.step("test", "Run unit tests");
     const test_host_step = b.step("test-host", "Run the unit tests that link no MLX");
     const lint_step = addLint(b, target, strip_opt);
@@ -236,12 +247,15 @@ pub fn build(b: *std.Build) void {
             _ = addExl3Module(b, host_mod, device_mod, target, optimize, strip);
             host_mod.addImport("stb", stb_mod);
             host_mod.addCSourceFile(.{ .file = b.path("lib/stb_image_impl.c"), .flags = &.{"-O2"} });
-            host_mod.addCSourceFile(.{ .file = b.path("lib/volume_space.m"), .flags = &.{ "-O2", "-fobjc-arc" } });
-            addVideoFrames(b, host_mod);
+            if (is_macos) {
+                host_mod.addCSourceFile(.{ .file = b.path("lib/volume_space.m"), .flags = &.{ "-O2", "-fobjc-arc" } });
+                addVideoFrames(b, host_mod);
+            }
             linkImageIO(host_mod, target);
             host_mod.addIncludePath(b.path("lib"));
             host_mod.addImport("webp", webp_mod);
             addTpShim(b, host_mod, target, optimize, strip, macos_sdk);
+            if (!is_macos) addAppleStubs(b, target, host_mod);
         }
         linkApple(host_mod, macos_sdk_frameworks);
         const host_tests = b.addTest(.{
@@ -358,8 +372,8 @@ pub fn build(b: *std.Build) void {
                 if (step.env) |kv| env.append(b.allocator, kv) catch @panic("OOM");
                 if (qwen_preprocess_fixture) |fixture| env.append(b.allocator, .{ "QWEN_PREPROCESS_FIXTURE", fixture }) catch @panic("OOM");
                 const run = runs.add(compile, step.name, env.items, step.holds_cut orelse d.cut, step.run_gib orelse d.run_gib, d.metallib, step.lane, .{ step.group, step.domain_group, step.alias_group }) orelse continue;
-                if (d.metallib) {
-                    run.addFileArg2(sushi_metallibs.with_tests, .{ .prefix = "--env=SUSHI_METALLIB=", .make_absolute = true });
+                if (d.metallib and sushi_metallibs != null) {
+                    run.addFileArg2(sushi_metallibs.?.with_tests, .{ .prefix = "--env=SUSHI_METALLIB=", .make_absolute = true });
                 } else {
                     run.addArg("--env=SUSHI_METALLIB=/dev/null");
                 }
@@ -395,8 +409,8 @@ pub fn build(b: *std.Build) void {
                 if (step.select.len > 0) env.append(b.allocator, .{ "SUSHI_TEST_SELECT", step.select }) catch @panic("OOM");
                 if (step.env) |kv| env.append(b.allocator, kv) catch @panic("OOM");
                 const run_exl3 = runs.add(compile, step.name, env.items, step.holds_cut orelse area.cut, step.run_gib orelse area.run_gib, area.metallib, step.lane, .{ step.group, step.domain_group, null }) orelse continue;
-                if (area.metallib) {
-                    run_exl3.addFileArg2(sushi_metallibs.with_tests, .{ .prefix = "--env=SUSHI_METALLIB=", .make_absolute = true });
+                if (area.metallib and sushi_metallibs != null) {
+                    run_exl3.addFileArg2(sushi_metallibs.?.with_tests, .{ .prefix = "--env=SUSHI_METALLIB=", .make_absolute = true });
                 } else {
                     run_exl3.addArg("--env=SUSHI_METALLIB=/dev/null");
                 }
@@ -462,14 +476,14 @@ pub fn build(b: *std.Build) void {
     runs.finish();
 
     const ubench_step = b.step("ubench", "Build zig-out/bin/sushi-ubench (always ReleaseFast): the microbenches, which no test step builds");
-    ubench_step.dependOn(&install_metallib.step);
-    ubench_step.dependOn(&install_ubench_metallib.step);
+    if (metallib_ship_step) |s| ubench_step.dependOn(s);
+    if (metallib_ubench_step) |s| ubench_step.dependOn(s);
     ubench_step.dependOn(&b.addInstallArtifact(addUbench(b, ubench_options, &engine_tree, opts_cfg, target, strip_opt, macos_sdk, macos_sdk_frameworks), .{}).step);
 
     const host_check_step = b.step("exl3-host-check", "Compile the sushi_exl3 module and its tests against the minimal host root src/exl3/host_min.zig (nothing links or runs)");
     for (addExl3HostCheck(b, target, strip_opt, build_options, &engine_tree, opts_cfg)) |check| host_check_step.dependOn(&check.step);
 
-    addLiteGpuTest(b, target, optimize, strip, macos_sdk_frameworks, archs, sushi_metallibs.gen_exe);
+    if (sushi_metallibs) |sm| addLiteGpuTest(b, target, optimize, strip, macos_sdk_frameworks, archs, sm.gen_exe);
 
     addArchSlice(b, target, optimize, strip, build_options, ship_engine_digest_mod);
 }
@@ -592,6 +606,7 @@ const stamp_script =
 ;
 
 fn linkApple(module: *std.Build.Module, macos_sdk_frameworks: ?[]const u8) void {
+    if (module.resolved_target.?.result.os.tag != .macos) return;
     if (macos_sdk_frameworks) |fw_path| module.addFrameworkPath(.{ .cwd_relative = fw_path });
     module.linkFramework("IOKit", .{});
     module.linkFramework("CoreFoundation", .{});
@@ -601,6 +616,7 @@ fn linkApple(module: *std.Build.Module, macos_sdk_frameworks: ?[]const u8) void 
 }
 
 fn addVideoFrames(b: *std.Build, module: *std.Build.Module) void {
+    if (module.resolved_target.?.result.os.tag != .macos) return;
     module.addCSourceFile(.{ .file = b.path("lib/video_frames.m"), .flags = &.{ "-O2", "-fobjc-arc" } });
     module.linkFramework("AVFoundation", .{});
     module.linkFramework("CoreMedia", .{});
@@ -624,16 +640,21 @@ fn attachEngineDeps(
 ) void {
     mod.addCSourceFile(.{ .file = b.path("lib/stb_image_impl.c"), .flags = &.{"-O2"} });
     mod.addCSourceFile(.{ .file = b.path("lib/dflash_cache_space.c"), .flags = &.{"-O2"} });
-    mod.addCSourceFile(.{ .file = b.path("lib/volume_space.m"), .flags = &.{ "-O2", "-fobjc-arc" } });
-    addVideoFrames(b, mod);
+    if (target.result.os.tag == .macos) {
+        mod.addCSourceFile(.{ .file = b.path("lib/volume_space.m"), .flags = &.{ "-O2", "-fobjc-arc" } });
+        addVideoFrames(b, mod);
+        mod.addIncludePath(.{ .cwd_relative = "/opt/homebrew/include" });
+        mod.addLibraryPath(.{ .cwd_relative = "/opt/homebrew/lib" });
+    } else {
+        mod.addIncludePath(.{ .cwd_relative = "/usr/include" });
+    }
     linkImageIO(mod, target);
     mod.addIncludePath(b.path("lib"));
     addMlxLib(b, mod);
-    mod.addIncludePath(.{ .cwd_relative = "/opt/homebrew/include" });
-    mod.addLibraryPath(.{ .cwd_relative = "/opt/homebrew/lib" });
     mod.linkSystemLibrary("webp", .{});
     linkApple(mod, macos_sdk_frameworks);
     addTpShim(b, mod, target, optimize, strip, macos_sdk);
+    if (target.result.os.tag != .macos) addAppleStubs(b, target, mod);
 }
 
 const MlxTestEnv = struct {
@@ -690,7 +711,7 @@ fn makeMlxTestModule(
     });
     if (needs_version) m.addImport("version_options", env.version_options_mod);
     if (needs_webui) m.addImport("webui_generated", env.webui_mod);
-    m.linkSystemLibrary("c++", .{});
+    if (env.target.result.os.tag == .macos) m.linkSystemLibrary("c++", .{});
     attachEngineDeps(b, m, env.target, env.optimize, env.strip, env.macos_sdk, env.macos_sdk_frameworks);
     const exl3 = addExl3Module(b, m, env.device_mod, env.target, env.optimize, env.strip);
     const encoder: ?*std.Build.Module = if (needs_encoder) blk: {
@@ -721,13 +742,30 @@ fn addCHeaderModule(
 }
 
 fn addDeviceModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, strip: bool) *std.Build.Module {
-    return b.createModule(.{
+    const mod = b.createModule(.{
         .root_source_file = b.path("src/device.zig"),
         .target = target,
         .optimize = optimize,
         .strip = strip,
         .link_libc = true,
     });
+    if (target.result.os.tag != .macos) addAppleStubs(b, target, mod);
+    return mod;
+}
+
+/// The Apple-framework symbols the engine only links: every call site is gated off
+/// Darwin at runtime, so on other targets `lib/apple_stubs.c` answers "unavailable".
+/// A static archive (never raw objects), so a module graph that pulls it in twice —
+/// sushi_device plus the root — does not define its symbols twice.
+fn addAppleStubs(b: *std.Build, target: std.Build.ResolvedTarget, module: *std.Build.Module) void {
+    const stubs_mod = b.createModule(.{ .target = target, .optimize = .ReleaseFast });
+    stubs_mod.addCSourceFile(.{ .file = b.path("lib/apple_stubs.c"), .flags = &.{"-O2"} });
+    const lib = b.addLibrary(.{
+        .linkage = .static,
+        .name = "sushi_apple_stubs",
+        .root_module = stubs_mod,
+    });
+    module.addObjectFile(lib.getEmittedBin());
 }
 
 fn addExl3Module(b: *std.Build, host: *std.Build.Module, device: *std.Build.Module, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, strip: bool) *std.Build.Module {
@@ -986,8 +1024,13 @@ fn addMlxLib(b: *std.Build, module: *std.Build.Module) void {
     module.addIncludePath(b.path("lib/mlx/include"));
     module.addLibraryPath(b.path("lib/mlx/lib"));
     module.linkSystemLibrary("mlxc", .{ .use_pkg_config = .no });
-    module.addRPath(.{ .cwd_relative = "@loader_path/../../lib/mlx/lib" });
-    module.addRPath(.{ .cwd_relative = "@loader_path/../../../lib/mlx/lib" });
+    if (module.resolved_target.?.result.os.tag == .macos) {
+        module.addRPath(.{ .cwd_relative = "@loader_path/../../lib/mlx/lib" });
+        module.addRPath(.{ .cwd_relative = "@loader_path/../../../lib/mlx/lib" });
+    } else {
+        module.addRPath(.{ .cwd_relative = "$ORIGIN/../../lib/mlx/lib" });
+        module.addRPath(.{ .cwd_relative = "$ORIGIN/../../../lib/mlx/lib" });
+    }
 }
 
 fn testRunner(b: *std.Build) std.Build.Step.Compile.TestRunner {

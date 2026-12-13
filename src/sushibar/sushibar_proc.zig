@@ -89,6 +89,11 @@ pub const SpawnError = error{SpawnFailed};
 /// Starts `argv` in a new session with the inherited environment and stdin on /dev/null. Output goes to
 /// /dev/null too, unless `keep_stderr`.
 pub fn spawnDetached(argv: []const [*:0]const u8, keep_stderr: bool) SpawnError!i32 {
+    if (comptime builtin.os.tag != .macos) return error.SpawnFailed;
+    return spawnDetachedMacos(argv, keep_stderr);
+}
+
+fn spawnDetachedMacos(argv: []const [*:0]const u8, keep_stderr: bool) SpawnError!i32 {
     var args: [8:null]?[*:0]const u8 = @splat(null);
     if (argv.len > args.len) return error.SpawnFailed;
     for (argv, 0..) |a, i| args[i] = a;
@@ -303,6 +308,11 @@ pub fn portInUse(port: u16) bool {
 /// Runs `argv` to its end with stdout and stderr in the file `out_path`; the exit code, or null when it did not
 /// start or was killed.
 pub fn runCapture(argv: []const [*:0]const u8, out_path: [*:0]const u8) ?u8 {
+    if (comptime builtin.os.tag != .macos) return null;
+    return runCaptureMacos(argv, out_path);
+}
+
+fn runCaptureMacos(argv: []const [*:0]const u8, out_path: [*:0]const u8) ?u8 {
     var args: [8:null]?[*:0]const u8 = @splat(null);
     if (argv.len > args.len) return null;
     for (argv, 0..) |a, i| args[i] = a;
@@ -339,6 +349,11 @@ pub fn realPath(buf: []u8, path: []const u8) ?[]const u8 {
 
 /// Replaces this process with `argv` (same pid, fds 0-2 kept, every other fd closed). Returns only on failure.
 pub fn execReplace(argv: []const [*:0]const u8) void {
+    if (comptime builtin.os.tag != .macos) return;
+    return execReplaceMacos(argv);
+}
+
+fn execReplaceMacos(argv: []const [*:0]const u8) void {
     var args: [8:null]?[*:0]const u8 = @splat(null);
     if (argv.len > args.len) return;
     for (argv, 0..) |a, i| args[i] = a;
@@ -377,6 +392,7 @@ fn testListener() !TestListener {
 }
 
 test "listeners: finds the TCP listener this process opened, and the name filter keeps only sushi" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest; // proc_pidpath names the exe
     const l = try testListener();
     defer _ = std.c.close(l.fd);
     var buf: [64]logic.Listener = undefined;
@@ -395,6 +411,7 @@ test "listeners: finds the TCP listener this process opened, and the name filter
 }
 
 test "listeners: one listener is listed once, and portInUse sees it" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest; // proc_pidpath names the exe
     const l = try testListener();
     defer _ = std.c.close(l.fd);
     try std.testing.expect(portInUse(l.port));
@@ -407,6 +424,7 @@ test "listeners: one listener is listed once, and portInUse sees it" {
 }
 
 test "listeners: carry the address the socket is bound to" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest; // proc_pidpath names the exe
     var lo6: [16]u8 = @splat(0);
     lo6[15] = 1;
     for ([_]logic.Addr{ logic.loopback, .{ .v6 = lo6 } }) |host| {
@@ -430,6 +448,7 @@ test "portInUse: a closed port is free" {
 }
 
 test "runCapture: output and exit code of a short program, and a program that cannot start" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
@@ -446,6 +465,7 @@ test "runCapture: output and exit code of a short program, and a program that ca
 }
 
 test "acquireLock: a second holder is refused while the first lives, in this process or another" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
@@ -458,6 +478,7 @@ test "acquireLock: a second holder is refused while the first lives, in this pro
 }
 
 test "pid file: written, verified against the process table, and swept when stale" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest; // proc_pidpath verifies the holder
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const io = std.testing.io;
@@ -480,6 +501,7 @@ test "pid file: written, verified against the process table, and swept when stal
 }
 
 test "spawnDetached: the program leads a session of its own, with the arguments it was given" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest;
     const pid = try spawnDetached(&.{ "/bin/sleep", "30" }, false);
     defer {
         terminate(pid);

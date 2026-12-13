@@ -1,5 +1,6 @@
 // Unit tests extracted from src/mcp/worker_pool.zig.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const mcp_http = @import("http_client.zig");
 const native_worker = @import("native_worker.zig");
 const worker_log = @import("worker_log.zig");
@@ -84,8 +85,7 @@ const MockSushiServer = struct {
 
     fn handleClient(self: *MockSushiServer, cfd: posix.socket_t) void {
         defer _ = std.c.close(cfd);
-        const one: c_int = 1;
-        _ = std.c.setsockopt(cfd, posix.SOL.SOCKET, posix.SO.NOSIGPIPE, @ptrCast(&one), @sizeOf(c_int));
+        io_util.setNoSigPipe(cfd);
 
         var req_buf: [65536]u8 = undefined;
         var total: usize = 0;

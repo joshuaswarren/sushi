@@ -537,10 +537,11 @@ pub fn openPackNoFollowNoCache(vdir_fd: std.c.fd_t, pack_id: u32) OpenPackError!
                 break :blk error.SymlinkRejected;
             },
             .NOTDIR => blk: {
-                var st: std.c.Stat = undefined;
-                if (std.c.fstatat(vdir_fd, "packs", &st, std.c.AT.SYMLINK_NOFOLLOW) == 0 and (st.mode & std.c.S.IFMT) == std.c.S.IFLNK) {
-                    _ = parallel_restore_stats.symlink_rejections.fetchAdd(1, .monotonic);
-                    break :blk error.SymlinkRejected;
+                if (io_util.lstatAt(vdir_fd, "packs")) |st| {
+                    if ((st.mode & std.c.S.IFMT) == std.c.S.IFLNK) {
+                        _ = parallel_restore_stats.symlink_rejections.fetchAdd(1, .monotonic);
+                        break :blk error.SymlinkRejected;
+                    }
                 }
                 break :blk error.InputOutput;
             },

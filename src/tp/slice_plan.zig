@@ -1,5 +1,6 @@
 //! On-the-fly load-time TP slicing (byte-exact with `stq-tp-split.py` and `r21e-clean`).
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 
 pub const Family = enum { attn, moe, head };
 
@@ -47,8 +48,7 @@ fn readRegularDevicesFile(allocator: std.mem.Allocator, path: []const u8) ![]u8 
     const fd = std.c.open(path_z, .{ .ACCMODE = .RDONLY, .NONBLOCK = true }, @as(std.c.mode_t, 0));
     if (fd < 0) return error.SushiTpDevicesFileError;
     defer _ = std.c.close(fd);
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0) return error.SushiTpDevicesFileError;
+    const st = io_util.fstatFd(fd) orelse return error.SushiTpDevicesFileError;
     if ((@as(u32, @intCast(st.mode)) & std.posix.S.IFMT) != std.posix.S.IFREG) return error.SushiTpDevicesFileError;
     const limit: usize = 1 << 20;
     if (st.size < 0 or @as(u64, @intCast(st.size)) > limit) return error.SushiTpDevicesFileError;

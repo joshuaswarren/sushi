@@ -14,6 +14,7 @@
 //! [R, dim] region.
 
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const builtin = @import("builtin");
 const engram_store = @import("../engram_store.zig");
 const ngram_store = @import("../ngram_store.zig");
@@ -213,8 +214,8 @@ pub const NgramTable = struct {
 
     fn fileLenOf(fd: std.c.fd_t) ?u64 {
         if (fd < 0) return null;
-        var st: std.c.Stat = undefined;
-        if (std.c.fstat(fd, &st) != 0 or st.size <= 0) return null;
+        const st = io_util.fstatFd(fd) orelse return null;
+        if (st.size <= 0) return null;
         return @intCast(st.size);
     }
 
@@ -320,8 +321,7 @@ pub const NgramTable = struct {
         pbuf[path.len] = 0;
         const fd = try engram_store.openUncachedFd(pbuf[0..path.len :0]);
         errdefer _ = std.c.close(fd);
-        var st: std.c.Stat = undefined;
-        if (std.c.fstat(fd, &st) != 0) return error.StatFailed;
+        const st = io_util.fstatFd(fd) orelse return error.StatFailed;
         if (st.size < 8) return error.NgramTableTruncated;
         const size: u64 = @intCast(st.size);
         var hlen_buf: [8]u8 = undefined;

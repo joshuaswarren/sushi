@@ -286,6 +286,7 @@ test "the bill plans the non-MLX GPU floor and the command-buffer size" {
 }
 
 test "the wire limits read now from this Mac's sysctls" {
+    if (@import("builtin").os.tag != .macos) return error.SkipZigTest;
     const now = wireLimitsNow();
     // Every Apple-silicon Mac has both user-wire limits; the GPU limit reads 0 until declared.
     try std.testing.expect(now.global_user_bytes > 0 and now.user_bytes > 0);

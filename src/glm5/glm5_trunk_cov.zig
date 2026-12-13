@@ -1,5 +1,6 @@
 //! Offline GLM trunk calibration: per-projection input covariance X^T X, replayed from verified block boundaries.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const arch_config = @import("../arch/config.zig");
 const mlx = @import("../mlx.zig");
 const safetensors = @import("../safetensors.zig");
@@ -105,8 +106,8 @@ pub fn main(init: std.process.Init) !void {
     defer _ = std.c.close(fd);
     const elements = try std.math.mul(usize, length, @as(usize, cfg.hidden_size) * 4);
     const window_bytes = try std.math.mul(usize, elements, 2);
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0 or !std.c.S.ISREG(@intCast(st.mode)) or st.size < try std.math.mul(usize, window_bytes, windows)) return error.InvalidBoundaryLength;
+    const st = io_util.fstatFd(fd) orelse return error.InvalidBoundaryLength;
+    if (std.c.S.ISREG(@intCast(st.mode)) or st.size < try std.math.mul(usize, window_bytes, windows)) return error.InvalidBoundaryLength;
     const raw = try a.alloc(u16, elements);
     defer a.free(raw);
     var collector = Collector.init(a, stream);

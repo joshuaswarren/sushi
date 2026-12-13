@@ -79,8 +79,8 @@ pub fn fullSyncPath(path: []const u8) !void {
 
 /// A file shorter than `bytes` lost committed rows; longer is an interrupted batch's tail.
 pub fn truncateFd(fd: std.c.fd_t, bytes: u64) !void {
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0 or st.size < 0 or @as(u64, @intCast(st.size)) < bytes) return error.CalibCaptureRowsMissing;
+    const st = io_util.fstatFd(fd) orelse return error.CalibCaptureRowsMissing;
+    if (st.size < 0 or @as(u64, @intCast(st.size)) < bytes) return error.CalibCaptureRowsMissing;
     if (bytes > std.math.maxInt(std.c.off_t) or std.c.ftruncate(fd, @intCast(bytes)) != 0) return error.CalibCaptureOpenFailed;
 }
 

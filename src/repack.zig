@@ -54,7 +54,7 @@ pub fn openFd(path: [:0]const u8, write: bool) !std.c.fd_t {
         std.c.open(path.ptr, .{ .ACCMODE = .RDONLY });
     if (fd < 0) return if (errno() == @backingInt(std.c.E.NOENT)) error.FileNotFound else error.RepackIoFailed;
     // The pack is far larger than memory: nothing here is worth the page cache.
-    _ = std.c.fcntl(fd, std.c.F.NOCACHE, @as(c_int, 1));
+    _ = io_util.setNoCache(fd, true);
     return fd;
 }
 
@@ -94,8 +94,8 @@ pub fn unlinkQuiet(path: [:0]const u8) void {
 }
 
 pub fn fileSize(fd: std.c.fd_t) !u64 {
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0 or st.size < 0) return error.RepackIoFailed;
+    const st = io_util.fstatFd(fd) orelse return error.RepackIoFailed;
+    if (st.size < 0) return error.RepackIoFailed;
     return @intCast(st.size);
 }
 
@@ -456,8 +456,7 @@ fn writeShard(a: std.mem.Allocator, marker: []const u8, src_fd: std.c.fd_t, info
     const dst_fd = try openFd(tmp, true);
     {
         defer _ = std.c.close(dst_fd);
-        var st: std.c.Stat = undefined;
-        if (std.c.fstat(src_fd, &st) == 0) _ = std.c.fchmod(dst_fd, st.mode & 0o777);
+        if (io_util.fstatFd(src_fd)) |st| _ = std.c.fchmod(dst_fd, st.mode & 0o777);
         if (std.c.ftruncate(dst_fd, @intCast(total)) != 0) return error.RepackIoFailed;
         try writeExact(dst_fd, plan.head, 0);
         var job: Job = .{ .units = units, .src_fd = src_fd, .dst_fd = dst_fd, .verify = false, .max_len = maxUnit(units) };

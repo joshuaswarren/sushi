@@ -19,6 +19,131 @@ pub fn setBackgroundThreadQos() void {
     }
 }
 
+/// Worker-thread stack size. glibc wants `PTHREAD_STACK_MIN` plus the whole static TLS of
+/// the loaded libraries (libmlx, the Vulkan driver), so 128-512 KiB fails
+/// `pthread_attr_setstacksize` there — and Zig turns that into a panic. 1 MiB is what the
+/// omarchy-linux port measured working; macOS keeps the size its site already chose.
+pub fn stackSize(macos_size: usize) usize {
+    return if (comptime builtin.os.tag == .macos) macos_size else @max(macos_size, 1024 * 1024);
+}
+
+/// The `kB` figure of `field` in a /proc-style file (`MemTotal:  12345 kB`); 0 when absent.
+/// Only the Linux arms read it, but the file read is harmless everywhere.
+pub fn procFieldKb(path: [*:0]const u8, field: []const u8) u64 {
+    var buf: [8192]u8 = undefined;
+    const fd = std.c.open(path, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
+    if (fd < 0) return 0;
+    defer _ = std.c.close(fd);
+    const n = std.c.read(fd, &buf, buf.len);
+    if (n <= 0) return 0;
+    var it = std.mem.splitScalar(u8, buf[0..@intCast(n)], '\n');
+    while (it.next()) |line| {
+        if (!std.mem.startsWith(u8, line, field)) continue;
+        var tok = std.mem.tokenizeAny(u8, line[field.len..], " \t\r");
+        const v = tok.next() orelse return 0;
+        return std.fmt.parseInt(u64, v, 10) catch 0;
+    }
+    return 0;
+}
+
+/// `fstat` for an open descriptor on every OS sushi builds for. `std.c.fstat` does not
+/// exist on Linux in this Zig, so the Linux arm asks `statx` about the descriptor itself
+/// (`AT_EMPTY_PATH`). Null on failure, which is all any caller tests for.
+pub const FdStat = struct {
+    size: i64,
+    mode: u32,
+    uid: u32,
+    nlink: u64,
+    blocks: u64,
+};
+
+fn fromDarwin(st: std.c.Stat) FdStat {
+    return .{
+        .size = @intCast(st.size),
+        .mode = @intCast(st.mode),
+        .uid = @intCast(st.uid),
+        .nlink = @intCast(st.nlink),
+        .blocks = @intCast(st.blocks),
+    };
+}
+
+fn fromStatx(st: std.os.linux.Statx) FdStat {
+    return .{
+        .size = @intCast(st.size),
+        .mode = st.mode,
+        .uid = st.uid,
+        .nlink = st.nlink,
+        .blocks = st.blocks,
+    };
+}
+
+pub fn fstatFd(fd: std.c.fd_t) ?FdStat {
+    if (comptime builtin.os.tag == .macos) {
+        var st: std.c.Stat = undefined;
+        if (std.c.fstat(fd, &st) != 0) return null;
+        return fromDarwin(st);
+    } else {
+        var st: std.os.linux.Statx = undefined;
+        if (std.c.statx(fd, "", std.os.linux.AT.EMPTY_PATH, std.os.linux.STATX.BASIC_STATS, &st) != 0) return null;
+        return fromStatx(st);
+    }
+}
+
+/// `fstatat` at `path` relative to `dirfd` without following a symlink there.
+pub fn lstatAt(dirfd: std.c.fd_t, path: [*:0]const u8) ?FdStat {
+    if (comptime builtin.os.tag == .macos) {
+        var st: std.c.Stat = undefined;
+        if (std.c.fstatat(dirfd, path, &st, std.c.AT.SYMLINK_NOFOLLOW) != 0) return null;
+        return fromDarwin(st);
+    } else {
+        var st: std.os.linux.Statx = undefined;
+        if (std.c.statx(dirfd, path, std.os.linux.AT.SYMLINK_NOFOLLOW, std.os.linux.STATX.BASIC_STATS, &st) != 0) return null;
+        return fromStatx(st);
+    }
+}
+
+/// `stat` by path.
+pub fn statPath(path: [*:0]const u8) ?FdStat {
+    if (comptime builtin.os.tag == .macos) {
+        var st: std.c.Stat = undefined;
+        if (std.c.stat(path, &st) != 0) return null;
+        return fromDarwin(st);
+    } else {
+        var st: std.os.linux.Statx = undefined;
+        if (std.c.statx(std.os.linux.AT.FDCWD, path, 0, std.os.linux.STATX.BASIC_STATS, &st) != 0) return null;
+        return fromStatx(st);
+    }
+}
+
+/// Darwin's `F_NOCACHE` descriptor hint. Linux has no equivalent, so it reports success
+/// without touching the descriptor.
+pub fn setNoCache(fd: std.c.fd_t, enable: bool) bool {
+    if (comptime builtin.os.tag != .macos) return true;
+    return std.c.fcntl(fd, std.c.F.NOCACHE, @as(c_int, if (enable) 1 else 0)) == 0;
+}
+
+/// Darwin's `F_RDAHEAD` descriptor hint; a no-op that reports success off Darwin.
+pub fn setReadAhead(fd: std.c.fd_t, enable: bool) bool {
+    if (comptime builtin.os.tag != .macos) return true;
+    return std.c.fcntl(fd, std.c.F.RDAHEAD, @as(c_int, if (enable) 1 else 0)) == 0;
+}
+
+/// Darwin's `SO_NOSIGPIPE` on a socket. There is no such option elsewhere, so the process
+/// ignores `SIGPIPE` instead: a write to a closed peer returns `EPIPE` rather than killing it.
+pub fn setNoSigPipe(sock: std.c.fd_t) void {
+    if (comptime builtin.os.tag == .macos) {
+        const on: c_int = 1;
+        _ = std.c.setsockopt(sock, std.posix.SOL.SOCKET, std.posix.SO.NOSIGPIPE, @ptrCast(&on), @sizeOf(c_int));
+    } else {
+        const act: std.posix.Sigaction = .{
+            .handler = .{ .handler = std.posix.SIG.IGN },
+            .mask = std.posix.sigemptyset(),
+            .flags = 0,
+        };
+        std.posix.sigaction(std.posix.SIG.PIPE, &act, null);
+    }
+}
+
 /// 64-byte/iteration SIMD copy (`4 x @Vector(16, u8)`) for non-overlapping bulk copies.
 /// Avoids Zig's 16-byte/iteration `compiler_rt._memcpy` loop on hot bounce/cache copies.
 pub inline fn fastCopy(noalias dst: []u8, noalias src: []const u8) void {

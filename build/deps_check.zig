@@ -49,6 +49,24 @@ pub fn verifyMlxStage(b: *std.Build) void {
     }
 }
 
+/// Fail before linking if the Linux (omarchy Vulkan) MLX stage is missing.
+pub fn verifyMlxStageLinux(b: *std.Build) void {
+    const stage_ok = blk: {
+        buildRootHandle(b).access(b.graph.io, "lib/mlx/lib/libmlx.so", .{}) catch break :blk false;
+        buildRootHandle(b).access(b.graph.io, "lib/mlx/lib/libmlxc.so", .{}) catch break :blk false;
+        buildRootHandle(b).access(b.graph.io, "lib/mlx/.version", .{}) catch break :blk false;
+        break :blk true;
+    };
+    if (!stage_ok) {
+        std.debug.print(
+            "\n[sushi] lib/mlx is not staged for Linux (omarchy mlx + mlx-c). Run:\n" ++
+                "  git submodule update --init lib/mlx-src lib/mlxc-src && ./scripts/build-mlx-linux.sh\n\n",
+            .{},
+        );
+        std.process.exit(1);
+    }
+}
+
 /// Build-time `git describe --tags --always --dirty` output in the repo root.
 /// Returns `""` (rendered as `unknown` by `--version`) when `.git` or `git` is unavailable.
 pub fn readGitDescribe(b: *std.Build) []const u8 {

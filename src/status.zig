@@ -1,5 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
+const io_util = @import("io_util.zig");
 const is_macos = builtin.os.tag == .macos;
 
 // ── macOS Mach externs ──
@@ -105,6 +106,10 @@ var prev_ticks: [4]u64 = @splat(0);
 // ── Public metric helpers ──
 
 pub fn getAppRssMb() u32 {
+    if (comptime builtin.os.tag != .macos) {
+        const kb = io_util.procFieldKb("/proc/self/status", "VmRSS:");
+        return @intCast(@min(kb / 1024, std.math.maxInt(u32)));
+    }
     var info = std.mem.zeroes(TaskBasicInfo);
     var count: u32 = @sizeOf(TaskBasicInfo) / @sizeOf(i32);
     if (task_info(mach_task_self_, 20, @ptrCast(&info), &count) != 0) return 0;
@@ -115,6 +120,7 @@ pub fn getAppRssMb() u32 {
 /// resident_size, this includes MLX's Metal/IOKit + compressed memory — the
 /// only figure that reflects a loaded model's true footprint on Apple Silicon.
 pub fn getAppMemFootprintMb() u32 {
+    if (comptime builtin.os.tag != .macos) return getAppRssMb();
     var info = std.mem.zeroes(TaskVmInfo);
     var count: u32 = @sizeOf(TaskVmInfo) / @sizeOf(i32); // 38 = TASK_VM_INFO_REV1_COUNT
     if (task_info(mach_task_self_, 22, @ptrCast(&info), &count) != 0) return 0;
@@ -193,11 +199,13 @@ fn hostPageSize() usize {
 /// Total physical RAM (hw.memsize; works on macOS and iOS). 0 on failure.
 pub fn getTotalMemBytes() u64 {
     if (total_mem_override) |bytes| return bytes;
+    if (comptime builtin.os.tag != .macos) return io_util.procFieldKb("/proc/meminfo", "MemTotal:") *| 1024;
     return totalMemBytesRaw();
 }
 
 /// Bytes the kernel holds wired right now (Metal's resident buffers among them). 0 on failure.
 pub fn getWiredMemBytes() u64 {
+    if (comptime builtin.os.tag != .macos) return 0;
     const page = hostPageSize();
     if (page == 0) return 0;
     var vm = std.mem.zeroes(VmStats64);
@@ -212,6 +220,7 @@ pub var available_mem_override: ?u64 = null;
 
 pub fn getAvailableMemBytes() u64 {
     if (available_mem_override) |bytes| return bytes;
+    if (comptime builtin.os.tag != .macos) return io_util.procFieldKb("/proc/meminfo", "MemAvailable:") *| 1024;
     const total_mem = totalMemBytesRaw();
     if (total_mem == 0) return 0;
 

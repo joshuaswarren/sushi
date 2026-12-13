@@ -3,6 +3,7 @@
 //! Kept strictly acyclic under `src/expert_stream/`: never imports `expert_stream.zig`,
 //! higher `expert_stream/` leaves (`slabs`, `txn`, `prefetch`), `tensor/core.zig`, or arch modules.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const mlx = @import("../mlx.zig");
 const io_mod = @import("../expert_io.zig");
 const quant = @import("../expert_quant.zig");
@@ -184,7 +185,7 @@ pub const ExpertStore = struct {
                 const fd = std.c.open(path.ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
                 if (fd < 0) return error.MissingExpertShard;
                 errdefer _ = std.c.close(fd);
-                _ = std.c.fcntl(fd, std.c.F.NOCACHE, @as(c_int, 1));
+                _ = io_util.setNoCache(fd, true);
                 const owned_name = try a.dupe(u8, name);
                 errdefer a.free(owned_name);
                 try list.append(a, .{ .name = owned_name, .fd = fd });

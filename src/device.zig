@@ -357,6 +357,7 @@ pub fn systemChip() Units {
 
 /// The system GPU's own name; empty without a GPU.
 fn systemArchName(buf: []u8) []const u8 {
+    if (comptime @import("builtin").os.tag != .macos) return "";
     const pool = objc_autoreleasePoolPush();
     defer objc_autoreleasePoolPop(pool);
     const gpu = MTLCreateSystemDefaultDevice() orelse return "";
@@ -371,8 +372,28 @@ fn systemArchName(buf: []u8) []const u8 {
     return copyInto(buf, std.mem.span(text));
 }
 
+/// The `kB` figure of `field` in a /proc-style file. Local to this module: `sushi_device`
+/// cannot share src/io_util.zig with the root module in one Zig compilation.
+fn procFieldKb(path: [*:0]const u8, field: []const u8) u64 {
+    var buf: [8192]u8 = undefined;
+    const fd = std.c.open(path, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
+    if (fd < 0) return 0;
+    defer _ = std.c.close(fd);
+    const n = std.c.read(fd, &buf, buf.len);
+    if (n <= 0) return 0;
+    var it = std.mem.splitScalar(u8, buf[0..@intCast(n)], '\n');
+    while (it.next()) |line| {
+        if (!std.mem.startsWith(u8, line, field)) continue;
+        var tok = std.mem.tokenizeAny(u8, line[field.len..], " \t\r");
+        const v = tok.next() orelse return 0;
+        return std.fmt.parseInt(u64, v, 10) catch 0;
+    }
+    return 0;
+}
+
 /// The OS product version, whole ("26.4.1"); empty when it cannot be read.
 pub fn osVersion(buf: []u8) []const u8 {
+    if (comptime @import("builtin").os.tag != .macos) return "";
     var len: usize = buf.len;
     if (sysctlbyname("kern.osproductversion", buf.ptr, &len, null, 0) != 0) return "";
     return std.mem.sliceTo(buf[0..@min(len, buf.len)], 0);
@@ -380,6 +401,7 @@ pub fn osVersion(buf: []u8) []const u8 {
 
 /// Total physical RAM in bytes (`hw.memsize`). 0 on failure.
 fn readRamBytes() u64 {
+    if (comptime @import("builtin").os.tag != .macos) return procFieldKb("/proc/meminfo", "MemTotal") *| 1024;
     var total_mem: u64 = 0;
     var len: usize = @sizeOf(u64);
     if (sysctlbyname("hw.memsize", @ptrCast(&total_mem), &len, null, 0) != 0) return 0;

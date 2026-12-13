@@ -6,6 +6,7 @@
 //! and shared core utilities; never imports `dsv41_mla`, `dsv41_moe`, `dsv41_model`,
 //! `dsv41_forward`, `dsv41_snapshot`, `dsv41_warm`, or upper orchestration modules.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const mlx = @import("../mlx.zig");
 const log = @import("../log.zig");
 const cfg_mod = @import("dsv41_config.zig");
@@ -2501,7 +2502,7 @@ pub const EngramPreload = struct {
         }
 
         if (plan.resident_scales and e.n > 0) {
-            p.thread = std.Thread.spawn(.{ .stack_size = 256 * 1024 }, workerMain, .{p}) catch null;
+            p.thread = std.Thread.spawn(.{ .stack_size = io_util.stackSize(256 * 1024) }, workerMain, .{p}) catch null;
         }
         return p;
     }

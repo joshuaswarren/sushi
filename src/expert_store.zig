@@ -1,4 +1,5 @@
 const std = @import("std");
+const io_util = @import("io_util.zig");
 const kv_quant_config = @import("kv_quant_config.zig");
 const test_note = @import("test_note.zig");
 const io_mod = @import("expert_io.zig");
@@ -1722,7 +1723,7 @@ fn openSource(allocator: std.mem.Allocator, list: *std.ArrayList(SourceFile), ca
         defer allocator.free(path);
         fd = std.c.open(path.ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
         if (fd < 0) return error.MissingExpertShard;
-        _ = std.c.fcntl(fd, std.c.F.NOCACHE, @as(c_int, 1));
+        _ = io_util.setNoCache(fd, true);
     }
     errdefer if (fd >= 0) {
         _ = std.c.close(fd);

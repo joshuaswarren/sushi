@@ -645,6 +645,11 @@ const Capture = struct { path: []const u8, stderr: bool = false };
 /// `replace` runs argv IN PLACE of this process (POSIX_SPAWN_SETEXEC); every fd but 0-2 is closed, so a listening
 /// socket never outlives its server.
 fn spawn(arena: Allocator, argv: []const []const u8, replace: bool, capture: ?Capture) !std.c.pid_t {
+    if (comptime @import("builtin").os.tag == .macos) return spawnMacos(arena, argv, replace, capture);
+    return error.SelfUpdateUnsupported;
+}
+
+fn spawnMacos(arena: Allocator, argv: []const []const u8, replace: bool, capture: ?Capture) !std.c.pid_t {
     const argv_z = try arena.allocSentinel(?[*:0]const u8, argv.len, null);
     for (argv, 0..) |a, i| argv_z[i] = (try arena.dupeSentinel(u8, a, 0)).ptr;
     var attr: std.c.posix_spawnattr_t = undefined;
@@ -1242,6 +1247,7 @@ fn expectMarker(dir: std.Io.Dir, sub: []const u8, want: []const u8) !void {
 }
 
 test "update: the swap installs the new build, keeps one .previous, rolls back, and a failed swap changes nothing" {
+    if (@import("builtin").os.tag != .macos) return error.SkipZigTest; // self-update is the macOS release path
     const io = testing.io;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -1468,6 +1474,7 @@ test "update: the page's origin is the bind's, with loopback names interchangeab
 }
 
 test "update: tools run through posix_spawn with their output captured" {
+    if (@import("builtin").os.tag != .macos) return error.SkipZigTest; // posix_spawn arm is macOS-only
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

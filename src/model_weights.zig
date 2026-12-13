@@ -1,6 +1,7 @@
 // Weight loading, safetensors reading, tensor memory mapping, and shard index filtering extracted from model.zig.
 
 const std = @import("std");
+const io_util = @import("io_util.zig");
 const mlx = @import("mlx.zig");
 const core = @import("tensor/core.zig");
 const log = @import("log.zig");
@@ -1066,7 +1067,7 @@ pub fn scheduleAsyncPin() void {
     bg_pin_stop.store(false, .release);
     bg_pin_rescan = false;
     bg_pin_running = true;
-    bg_pin_thread = std.Thread.spawn(.{ .stack_size = 128 * 1024 }, bgPinWorker, .{}) catch blk: {
+    bg_pin_thread = std.Thread.spawn(.{ .stack_size = io_util.stackSize(128 * 1024) }, bgPinWorker, .{}) catch blk: {
         bg_pin_running = false;
         break :blk null;
     };

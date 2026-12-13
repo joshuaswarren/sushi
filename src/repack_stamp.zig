@@ -2,6 +2,7 @@
 //! A shard is replaced only after its rewrite was re-read and its data section hashed equal; `config.json` changes last,
 //! so a run cut short leaves a pack the loader refuses and a rerun finishes.
 const std = @import("std");
+const io_util = @import("io_util.zig");
 const repack = @import("repack.zig");
 const arch_config = @import("arch/config.zig");
 const expert_io = @import("expert_io.zig");
@@ -219,8 +220,7 @@ fn stampShard(gpa: std.mem.Allocator, dir: []const u8, name: []const u8, id: []c
     {
         const dst = try repack.openFd(tmp, true);
         defer _ = std.c.close(dst);
-        var st: std.c.Stat = undefined;
-        if (std.c.fstat(src, &st) == 0) _ = std.c.fchmod(dst, st.mode & 0o777);
+        if (io_util.fstatFd(src)) |st| _ = std.c.fchmod(dst, st.mode & 0o777);
         try repack.writeExact(dst, head, 0);
         want = try hashRange(src, buf, header.data_start, data_len, dst, head.len);
         if (opts.corrupt_tmp and data_len > 0) {

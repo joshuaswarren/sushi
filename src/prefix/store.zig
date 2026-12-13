@@ -493,6 +493,7 @@ fn pageUp(x: u64) u64 {
 const FPunchhole = extern struct { fp_flags: c_uint = 0, reserved: c_uint = 0, fp_offset: i64, fp_length: i64 };
 
 fn punchHole(f: File, off: u64, len: u64) std.posix.E {
+    if (comptime @import("builtin").os.tag != .macos) return punchHoleLinux(f, off, len);
     var ph: FPunchhole = .{ .fp_offset = @intCast(off), .fp_length = @intCast(len) };
     while (true) {
         const err = std.posix.errno(std.c.fcntl(f.handle, std.c.F.PUNCHHOLE, &ph));
@@ -500,6 +501,20 @@ fn punchHole(f: File, off: u64, len: u64) std.posix.E {
         return err;
     }
 }
+
+/// The Linux equivalent of Darwin's `F_PUNCHHOLE`: `fallocate(2)` with
+/// `FALLOC_FL_PUNCH_HOLE|FALLOC_FL_KEEP_SIZE` frees the range's blocks and leaves the length.
+fn punchHoleLinux(f: File, off: u64, len: u64) std.posix.E {
+    const FALLOC_FL_PUNCH_HOLE: c_int = 0x02;
+    const FALLOC_FL_KEEP_SIZE: c_int = 0x01;
+    while (true) {
+        const rc = fallocate(f.handle, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, @intCast(off), @intCast(len));
+        const err = std.posix.errno(rc);
+        if (err == .INTR) continue;
+        return err;
+    }
+}
+extern "c" fn fallocate(fd: c_int, mode: c_int, offset: i64, len: i64) c_int;
 
 pub fn isFullFsyncUnsupported(err: c_int) bool {
     const is_notsup = if (comptime @hasField(std.c.E, "NOTSUP")) err == @backingInt(std.c.E.NOTSUP) else false;

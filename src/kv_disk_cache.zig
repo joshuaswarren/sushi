@@ -424,7 +424,7 @@ pub const DiskTier = struct {
             return;
         };
         job.* = .{ .io = self.io, .base = base_copy, .root = root_copy, .max_bytes = self.max_bytes };
-        self.sibling_sweep_thread = std.Thread.spawn(.{ .stack_size = 512 * 1024 }, SiblingSweepJob.run, .{job}) catch {
+        self.sibling_sweep_thread = std.Thread.spawn(.{ .stack_size = io_util.stackSize(512 * 1024) }, SiblingSweepJob.run, .{job}) catch {
             std.heap.c_allocator.free(base_copy);
             std.heap.c_allocator.free(root_copy);
             std.heap.c_allocator.destroy(job);

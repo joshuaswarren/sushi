@@ -1,5 +1,6 @@
 //! Native streamed GLM capture; standard KLD files, independent engine provenance.
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const arch_config = @import("../arch/config.zig");
 const model = @import("../model.zig");
 const model_parse = @import("../model_parse.zig");
@@ -189,8 +190,8 @@ fn auditHeaders(a: std.mem.Allocator, io: std.Io, directory: []const u8, cfg: *c
         const fd = std.c.open(path.ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
         if (fd < 0) return error.MissingIndexedGlmWeight;
         defer _ = std.c.close(fd);
-        var st: std.c.Stat = undefined;
-        if (std.c.fstat(fd, &st) != 0 or st.size < 8) return error.InvalidGlmTeacherHeader;
+        const st = io_util.fstatFd(fd) orelse return error.InvalidGlmTeacherHeader;
+        if (st.size < 8) return error.InvalidGlmTeacherHeader;
         const mt = st.mtime();
         const stamp = try std.fmt.allocPrint(a, "{s}:{d}:{d}:{d}:{d}\n", .{ shard, st.ino, st.size, mt.sec, mt.nsec });
         defer a.free(stamp);

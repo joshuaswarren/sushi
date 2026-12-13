@@ -285,7 +285,11 @@ test "jaccl: bf16 software fallback matches Zig IEEE reference and dispatched re
 
     for (cases, 0..) |cs, i| {
         const ref = f32ToBf16(bf16ToF32(a_buf[i]) + bf16ToF32(b_buf[i]));
-        if (cs.want) |w| try t.expectEqual(w, ref);
+        if (cs.want) |w| {
+            // A NaN's sign is the ISA's, not the case's: x86-64's SSE add returns the other
+            // sign than arm64 does for the same inputs, and both are correct IEEE results.
+            if ((w & 0x7fc0) == 0x7fc0) try t.expect((ref & 0x7fc0) == 0x7fc0) else try t.expectEqual(w, ref);
+        }
         try t.expectEqual(ref, sw_inplace[i]);
         try t.expectEqual(ref, sw_sum2[i]);
         try t.expectEqual(ref, pub_inplace[i]);
@@ -368,7 +372,7 @@ test "jaccl: TcpSideChannel allGather and barrier over loopback" {
     const one: c_int = 1;
     _ = c.setsockopt(probe, c.SOL_SOCKET, c.SO_REUSEADDR, &one, @sizeOf(c_int));
     var sa: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-    sa.sin_len = @sizeOf(c.struct_sockaddr_in);
+    if (comptime @import("builtin").os.tag.isDarwin()) sa.sin_len = @sizeOf(c.struct_sockaddr_in);
     sa.sin_family = c.AF_INET;
     sa.sin_addr.s_addr = std.mem.nativeToBig(u32, 0x7f000001);
     sa.sin_port = 0;
@@ -423,7 +427,7 @@ test "jaccl: TcpSideChannel allGather and barrier over loopback" {
     try t.expect(probe2 >= 0);
     _ = c.setsockopt(probe2, c.SOL_SOCKET, c.SO_REUSEADDR, &one, @sizeOf(c_int));
     var sa2: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-    sa2.sin_len = @sizeOf(c.struct_sockaddr_in);
+    if (comptime @import("builtin").os.tag.isDarwin()) sa2.sin_len = @sizeOf(c.struct_sockaddr_in);
     sa2.sin_family = c.AF_INET;
     sa2.sin_addr.s_addr = std.mem.nativeToBig(u32, 0x7f000001);
     sa2.sin_port = 0;
@@ -1929,7 +1933,7 @@ fn testFreePort() !u16 {
     const one: c_int = 1;
     _ = c.setsockopt(probe, c.SOL_SOCKET, c.SO_REUSEADDR, &one, @sizeOf(c_int));
     var sa: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-    sa.sin_len = @sizeOf(c.struct_sockaddr_in);
+    if (comptime @import("builtin").os.tag.isDarwin()) sa.sin_len = @sizeOf(c.struct_sockaddr_in);
     sa.sin_family = c.AF_INET;
     sa.sin_addr.s_addr = std.mem.nativeToBig(u32, 0x7f000001);
     sa.sin_port = 0;
@@ -2151,7 +2155,7 @@ const TestTakenPort = struct {
         if (sock < 0) return error.JacclTcpError;
         errdefer _ = c.close(sock);
         var sa: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-        sa.sin_len = @sizeOf(c.struct_sockaddr_in);
+        if (comptime @import("builtin").os.tag.isDarwin()) sa.sin_len = @sizeOf(c.struct_sockaddr_in);
         sa.sin_family = c.AF_INET;
         sa.sin_addr.s_addr = std.mem.nativeToBig(u32, 0x7f000001);
         sa.sin_port = std.mem.nativeToBig(u16, hp.port);
@@ -3012,7 +3016,7 @@ test "jaccl: TcpSideChannel sets SO_NOSIGPIPE and returns JacclTcpError on peer 
     const one: c_int = 1;
     _ = c.setsockopt(probe, c.SOL_SOCKET, c.SO_REUSEADDR, &one, @sizeOf(c_int));
     var sa: c.struct_sockaddr_in = std.mem.zeroes(c.struct_sockaddr_in);
-    sa.sin_len = @sizeOf(c.struct_sockaddr_in);
+    if (comptime @import("builtin").os.tag.isDarwin()) sa.sin_len = @sizeOf(c.struct_sockaddr_in);
     sa.sin_family = c.AF_INET;
     sa.sin_addr.s_addr = std.mem.nativeToBig(u32, 0x7f000001);
     sa.sin_port = 0;

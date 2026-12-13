@@ -2653,7 +2653,7 @@ pub fn hostParts(rows: usize) usize {
 /// caller, when one does not start). Returns once every part is done.
 pub fn fanOut(parts: usize, ctx: anytype, comptime run: fn (@TypeOf(ctx), usize, usize) void) void {
     var threads: [HOST_PARTS_MAX]?std.Thread = @splat(null);
-    for (threads[1..parts], 1..) |*thread, part| thread.* = std.Thread.spawn(.{ .stack_size = 256 << 10 }, run, .{ ctx, part, parts }) catch null;
+    for (threads[1..parts], 1..) |*thread, part| thread.* = std.Thread.spawn(.{ .stack_size = io_util.stackSize(256 << 10) }, run, .{ ctx, part, parts }) catch null;
     run(ctx, 0, parts);
     for (threads[1..parts], 1..) |thread, part| if (thread) |t| t.join() else run(ctx, part, parts);
 }
@@ -2753,8 +2753,8 @@ pub fn tryMmap(fd: std.c.fd_t, file_len: u64) ?MappedSlice {
 
 pub fn fileLenOf(fd: std.c.fd_t) ?u64 {
     if (fd < 0) return null;
-    var st: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &st) != 0 or st.size <= 0) return null;
+    const st = io_util.fstatFd(fd) orelse return null;
+    if (st.size <= 0) return null;
     return @intCast(st.size);
 }
 

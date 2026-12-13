@@ -1,6 +1,7 @@
 //! Host-tier unit tests for the flat CAS blob store (`src/prefix/store.zig`).
 
 const std = @import("std");
+const io_util = @import("../io_util.zig");
 const testing = std.testing;
 const sut = @import("store.zig");
 
@@ -34,9 +35,8 @@ fn countPacks(root: []const u8) !usize {
 fn packAllocatedBytes(root: []const u8, id: u32) !u64 {
     var pb: [600]u8 = undefined;
     const p = try std.fmt.bufPrintSentinel(&pb, "{s}/v/packs/{d}.pack", .{ root, id }, 0);
-    var st: std.c.Stat = undefined;
-    if (std.c.stat(p, &st) != 0) return error.FileNotFound;
-    return @as(u64, @intCast(st.blocks)) * 512;
+    const st = io_util.statPath(p.ptr) orelse return error.FileNotFound;
+    return st.blocks * 512;
 }
 
 fn makeOwnedSegs(a: std.mem.Allocator, kind: sut.Kind, slices: []const []const u8) !OwnedPayload {

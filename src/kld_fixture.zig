@@ -1177,8 +1177,8 @@ pub const TeacherLogits = struct {
         const fd = std.c.open(path.ptr, .{ .ACCMODE = .RDONLY }, @as(std.c.mode_t, 0));
         if (fd < 0) return error.TeacherLogitsMissing;
         errdefer _ = std.c.close(fd);
-        var st: std.c.Stat = undefined;
-        if (std.c.fstat(fd, &st) != 0 or st.size < 0) return error.TeacherLogitsStatFailed;
+        const st = io_util.fstatFd(fd) orelse return error.TeacherLogitsStatFailed;
+        if (st.size < 0) return error.TeacherLogitsStatFailed;
         const size: u64 = @intCast(st.size);
         const row_bytes = rows * @sizeOf(f32);
         if (row_bytes == 0 or size % row_bytes != 0) return error.TeacherLogitsSizeMismatch;
