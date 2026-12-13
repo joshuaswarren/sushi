@@ -645,7 +645,9 @@ fn attachEngineDeps(
         addVideoFrames(b, mod);
         mod.addIncludePath(.{ .cwd_relative = "/opt/homebrew/include" });
         mod.addLibraryPath(.{ .cwd_relative = "/opt/homebrew/lib" });
-    } else {
+    } else if (target.query.isNative()) {
+        // Host builds may use the system headers; a cross build must keep Zig's
+        // bundled target libc headers (the host's /usr/include is the wrong arch).
         mod.addIncludePath(.{ .cwd_relative = "/usr/include" });
     }
     linkImageIO(mod, target);
@@ -1012,6 +1014,15 @@ fn addTpShim(b: *std.Build, module: *std.Build.Module, target: std.Build.Resolve
         .optimize = optimize,
     });
     translate.addIncludePath(b.path("src/tp"));
+    if (target.result.cpu.arch != builtin.cpu.arch) {
+        // A cross-architecture build has no target sysroot for the kernel UAPI
+        // headers the ibverbs shim includes, so it borrows the build host's copy
+        // (arch-independent). A same-architecture build keeps the system
+        // include path out of the way: it already is the target's sysroot, and
+        // adding it twice makes the bundled glibc's __GLIBC_MINOR__ collide.
+        translate.addSystemIncludePath(.{ .cwd_relative = "/usr/include" });
+        module.addSystemIncludePath(.{ .cwd_relative = "/usr/include" });
+    }
     const shim_mod = translate.createModule();
     shim_mod.strip = strip;
     module.addImport("ibv_shim", shim_mod);
