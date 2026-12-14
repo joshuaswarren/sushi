@@ -1307,7 +1307,9 @@ test "worker_pool: 1.10 git worktree lifecycle (non-git rejection, create + clea
             a.free(r_add.stdout);
             a.free(r_add.stderr);
             try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r_add.term);
-            const r_commit = try std.process.run(a, io, .{ .argv = &.{ "git", "-C", repo_real, "commit", "-m", "init" } });
+            // --no-verify: a fixture commit must not be subject to the developer's ambient
+            // pre-commit hooks (identity guards, formatters), which reject the test's author.
+            const r_commit = try std.process.run(a, io, .{ .argv = &.{ "git", "-C", repo_real, "commit", "--no-verify", "-m", "init" } });
             a.free(r_commit.stdout);
             a.free(r_commit.stderr);
             try testing.expectEqual(std.process.Child.Term{ .exited = 0 }, r_commit.term);

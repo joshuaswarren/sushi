@@ -290,10 +290,17 @@ test "jaccl: bf16 software fallback matches Zig IEEE reference and dispatched re
             // sign than arm64 does for the same inputs, and both are correct IEEE results.
             if ((w & 0x7fc0) == 0x7fc0) try t.expect((ref & 0x7fc0) == 0x7fc0) else try t.expectEqual(w, ref);
         }
-        try t.expectEqual(ref, sw_inplace[i]);
-        try t.expectEqual(ref, sw_sum2[i]);
-        try t.expectEqual(ref, pub_inplace[i]);
-        try t.expectEqual(ref, pub_sum2[i]);
+        // Two NaN operands: IEEE leaves which payload propagates implementation-defined, and the
+        // host's f32 add and the shim's software path may pick different operands (x86-64 returns
+        // the second, arm64 the first). Require a quiet NaN carrying one operand's sign+payload
+        // instead of bit equality with `ref`; every other case stays bit-exact.
+        const both_nan = std.math.isNan(bf16ToF32(cs.a)) and std.math.isNan(bf16ToF32(cs.b));
+        for ([_]u16{ sw_inplace[i], sw_sum2[i], pub_inplace[i], pub_sum2[i] }) |got| {
+            if (both_nan) {
+                try t.expect((got & 0x7fc0) == 0x7fc0);
+                try t.expect((got & 0x803f) == (cs.a & 0x803f) or (got & 0x803f) == (cs.b & 0x803f));
+            } else try t.expectEqual(ref, got);
+        }
 
         // Also exercise the scalar tail (n = 1) for every edge case.
         var s_in = [_]u16{cs.a};
@@ -301,8 +308,12 @@ test "jaccl: bf16 software fallback matches Zig IEEE reference and dispatched re
         const s_b = [_]u16{cs.b};
         c.ibv_shim_bf16_sum_inplace_sw(&s_b, &s_in, 1);
         c.ibv_shim_bf16_sum2_sw(&[_]u16{cs.a}, &s_b, &s_out, 1);
-        try t.expectEqual(ref, s_in[0]);
-        try t.expectEqual(ref, s_out[0]);
+        for ([_]u16{ s_in[0], s_out[0] }) |got| {
+            if (both_nan) {
+                try t.expect((got & 0x7fc0) == 0x7fc0);
+                try t.expect((got & 0x803f) == (cs.a & 0x803f) or (got & 0x803f) == (cs.b & 0x803f));
+            } else try t.expectEqual(ref, got);
+        }
     }
 
     // n = 0 must be a no-op on both software and dispatched paths.
